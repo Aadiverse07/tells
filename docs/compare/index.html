@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Compare two downloaded Blowhorn Tells reports in the browser. Nothing is uploaded.">
+  <meta name="theme-color" content="#1E2117" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+  <title>Compare two reports | Blowhorn Tells</title>
+  <meta name="robots" content="noindex,nofollow">
+  <link rel="icon" href="/tells/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/tells/assets/fonts/BricolageGrotesque-Variable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/tells/assets/fonts/InstrumentSans-Regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="https://blowhorn.ai/assets/brand/cards.css">
+  <link rel="stylesheet" href="/tells/styles.css">
+  <style>
+    .preview-note {
+      margin: 0;
+      padding: 0.65rem 1rem;
+      text-align: center;
+      font-weight: 600;
+      background: var(--surface-tint, #eef3f1);
+      color: var(--text, #1e2117);
+      border-bottom: 1px solid var(--line-strong, #7a878c);
+    }
+  </style>
+  <!-- Preview branch only: Google Analytics removed so preview visits do not pollute production analytics. -->
+</head>
+
+<body>
+  <p class="preview-note" role="note">Preview only, license unconfirmed — Gooey Delete Confirm trial for <a href="https://github.com/blowhorn-ai/tells/issues/183">issue #183</a> / <a href="https://github.com/blowhorn-ai/tells/pull/184">PR #184</a>. Not production. Do not merge until OriginKit license terms are confirmed.</p>
+  <div class="ambient-grid" aria-hidden="true"></div>
+  <a class="skip-link" href="#main">Skip to compare</a>
+  <header class="site-header">
+    <div class="wrap header-bar">
+      <a class="brand" href="https://blowhorn.ai/" aria-label="Blowhorn home">
+        <img class="logo-dark" src="/tells/assets/brand/blowhorn-lockup-horizontal-on-dark.svg" alt="Blowhorn" width="176" height="44">
+        <img class="logo-light" src="/tells/assets/brand/blowhorn-lockup-horizontal.svg" alt="" width="176" height="44">
+      </a>
+      <a class="product-name" href="/tells/" aria-label="Tells, the bot detection test">Tells</a>
+      <nav class="site-nav" aria-label="Blowhorn">
+        <ul>
+          <li><a href="/tells/insights/">Tells Insights</a></li>
+        </ul>
+      </nav>
+      <a class="button-primary site-cta" href="https://blowhorn.ai/download/">Get Blowhorn</a>
+    </div>
+  </header>
+
+  <main id="main" class="wrap doc-page">
+    <p class="eyebrow">Blowhorn Tells</p>
+    <h1>Compare two reports</h1>
+    <p class="lede">Paste or drop two files saved with Download JSON. The diff runs in this browser.
+      Nothing is posted to the server and nothing is stored.</p>
+
+    <form id="compareForm">
+      <section class="panel card card-paper">
+        <h2>The two files</h2>
+        <div class="compare-slots">
+          <div class="compare-slot">
+            <div class="compare-slot-head">
+              <label for="textA">Report A</label>
+              <div class="gooey-delete-confirm" id="gooeyDeleteA" data-gooey-delete-confirm="true" data-confirm-text="Confirm" data-cancel-text="Cancel" hidden>
+                <button type="button" class="gooey-trigger" aria-label="Clear Report A" aria-expanded="false" aria-controls="gooeyDeleteA-pills"><span class="gooey-trigger-icon" aria-hidden="true"></span><span class="visually-hidden">Clear Report A</span></button>
+                <div class="gooey-pills" id="gooeyDeleteA-pills" aria-hidden="true">
+                  <button type="button" class="gooey-pill gooey-pill--confirm" aria-label="Confirm clearing Report A"><span class="visually-hidden">Confirm</span></button>
+                  <button type="button" class="gooey-pill gooey-pill--cancel" aria-label="Cancel clearing Report A"><span class="visually-hidden">Cancel</span></button>
+                </div>
+              </div>
+            </div>
+            <textarea id="textA" name="reportA" spellcheck="false" placeholder="Paste report JSON"></textarea>
+            <label class="compare-file" for="fileA">Or choose a file
+              <input id="fileA" type="file" accept="application/json,.json">
+            </label>
+          </div>
+          <div class="compare-slot">
+            <div class="compare-slot-head">
+              <label for="textB">Report B</label>
+              <div class="gooey-delete-confirm" id="gooeyDeleteB" data-gooey-delete-confirm="true" data-confirm-text="Confirm" data-cancel-text="Cancel" hidden>
+                <button type="button" class="gooey-trigger" aria-label="Clear Report B" aria-expanded="false" aria-controls="gooeyDeleteB-pills"><span class="gooey-trigger-icon" aria-hidden="true"></span><span class="visually-hidden">Clear Report B</span></button>
+                <div class="gooey-pills" id="gooeyDeleteB-pills" aria-hidden="true">
+                  <button type="button" class="gooey-pill gooey-pill--confirm" aria-label="Confirm clearing Report B"><span class="visually-hidden">Confirm</span></button>
+                  <button type="button" class="gooey-pill gooey-pill--cancel" aria-label="Cancel clearing Report B"><span class="visually-hidden">Cancel</span></button>
+                </div>
+              </div>
+            </div>
+            <textarea id="textB" name="reportB" spellcheck="false" placeholder="Paste report JSON"></textarea>
+            <label class="compare-file" for="fileB">Or choose a file
+              <input id="fileB" type="file" accept="application/json,.json">
+            </label>
+          </div>
+        </div>
+        <p class="actions">
+          <button class="button-primary" type="submit">Compare</button>
+        </p>
+        <p id="compareStatus" role="status" aria-live="polite"></p>
+      </section>
+    </form>
+
+    <section class="panel card card-dispatch" aria-labelledby="verdictHeading">
+      <h2 id="verdictHeading">Verdict</h2>
+      <p id="versionWarning" class="compare-warning" hidden></p>
+      <div id="verdictDiff"><p class="muted">Label, score and reasons appear here.</p></div>
+    </section>
+
+    <section class="panel card card-stamp" aria-labelledby="checksHeading">
+      <h2 id="checksHeading">Checks</h2>
+      <div id="checkDiff"><p class="muted">Status and summary for each check that differs.</p></div>
+    </section>
+
+    <section class="panel card card-field" aria-labelledby="flagsHeading">
+      <h2 id="flagsHeading">Flags</h2>
+      <div id="flagDiff"><p class="muted">The same flag groups the result page shows on the verdict card.</p></div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-panel card card-plain">
+        <div class="footer-top">
+          <div class="footer-brand">
+            <a class="footer-logo" href="https://blowhorn.ai/" aria-label="Blowhorn home">
+              <img class="logo-dark" src="/tells/assets/brand/blowhorn-lockup-horizontal-on-dark.svg" alt="Blowhorn" width="200" height="50">
+              <img class="logo-light" src="/tells/assets/brand/blowhorn-lockup-horizontal.svg" alt="" width="200" height="50">
+            </a>
+            <p class="footer-tagline">Your voice, at full volume.</p>
+            <p class="footer-about">Tells is a free check from the Blowhorn team. It shows what websites can read about your browser.</p>
+          </div>
+        </div>
+        <nav class="footer-cols" aria-label="Footer">
+          <div class="footer-col">
+            <h2 class="footer-title">Tells</h2>
+            <ul>
+              <li><a href="/tells/#checks">Checks performed</a></li>
+              <li><a href="/tells/checks/">What each check means</a></li>
+              <li><a href="/tells/compare/">Compare two reports</a></li>
+              <li><a href="/tells/agents/">For AI agents</a></li>
+              <li><a href="https://github.com/blowhorn-ai/tells">Source code</a></li>
+            </ul>
+          </div>
+          <div class="footer-col">
+            <h2 class="footer-title">Blowhorn</h2>
+            <ul>
+              <li><a href="https://blowhorn.ai/">What is Blowhorn</a></li>
+              <li><a href="https://blowhorn.ai/download/">Download</a></li>
+              <li><a href="https://blowhorn.ai/field-manual/">Field Manual</a></li>
+              <li><a href="https://blowhorn.ai/docs/">Docs</a></li>
+            </ul>
+          </div>
+        </nav>
+      </div>
+      <div class="footer-bottom">
+        <span>&copy; 2026 Layer5, Inc.</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/tells/gooey-delete-confirm.js"></script>
+  <script src="/tells/compare-page.js" type="module"></script>
+</body>
+
+</html>
