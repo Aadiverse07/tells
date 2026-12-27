@@ -8,6 +8,7 @@ const params = new URLSearchParams(location.search);
 let windowDays = [7, 30, 90].includes(Number(params.get("window"))) ? Number(params.get("window")) : 30;
 let focusReason = null;
 let data = null;
+let latestLoad = 0;
 
 const fmt = (n) => Number(n).toLocaleString("en-US");
 const label = (text) => escapeHtml(String(text).replaceAll("_", " "));
@@ -104,16 +105,22 @@ function quoteFor(id) {
 }
 
 async function load() {
+  const run = ++latestLoad;
   $("#windowNote").textContent = `Last ${windowDays} days.`;
   for (const button of document.querySelectorAll("[data-window]")) {
     button.setAttribute("aria-pressed", String(Number(button.dataset.window) === windowDays));
   }
+  // The old cards belong to the previous window, so they cannot stay up while this one loads.
+  $("#cards").replaceChildren();
+  let result = null;
   try {
     const response = await fetch(`/api/insights?window=${windowDays}`);
-    data = await response.json();
+    result = await response.json();
   } catch (_) {
-    data = null;
+    // A failed request leaves no result.
   }
+  if (run !== latestLoad) return;
+  data = result;
   render();
 }
 

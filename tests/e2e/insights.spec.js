@@ -121,3 +121,48 @@ test("insights only show View as table on chart/tile cards, not single-stat or p
   await expect(reasonsToggle).toHaveText("View as bars");
   await expect(reasonsToggle).toHaveAttribute("aria-pressed", "true");
 });
+
+// Holds each window's response until the test settles it, so the arrival order is fixed.
+async function holdInsights(page) {
+  const held = new Map();
+  await page.route("**/api/insights?*", (route) => {
+    held.set(new URL(route.request().url()).searchParams.get("window"), route);
+  });
+  return async (days, outcome) => {
+    await expect.poll(() => held.has(days)).toBe(true);
+    const route = held.get(days);
+    const done = page.waitForEvent(outcome === "failed" ? "requestfailed" : "requestfinished", (r) => r === route.request());
+    if (outcome === "failed") await route.abort();
+    else if (outcome === "empty") await route.fulfill({ json: { enabled: true, empty: true, cards: [] } });
+    else await route.fulfill({ json: { enabled: true, empty: false, cards: [{ ...CARDS[0], headline: `${days} day result`, window_days: Number(days) }] } });
+    await done;
+  };
+}
+
+for (const outcome of ["success", "empty", "failed"]) {
+  test(`insights ignore a superseded ${outcome} response`, async ({ page }) => {
+    const settle = await holdInsights(page);
+    await page.goto("/insights/");
+    await settle("30");
+    await page.getByRole("button", { name: "90 days" }).click();
+    await page.getByRole("button", { name: "7 days" }).click();
+    await settle("7");
+    await expect(page.locator("#card-reasons h2")).toHaveText("7 day result");
+
+    await settle("90", outcome);
+    await expect(page.locator("#card-reasons h2")).toHaveText("7 day result");
+    await expect(page.locator("#card-reasons [data-permalink]")).toHaveAttribute("href", /window=7#card-reasons$/);
+  });
+}
+
+test("insights show no cards from the previous window while the next one is pending", async ({ page }) => {
+  const settle = await holdInsights(page);
+  await page.goto("/insights/");
+  await settle("30");
+  await expect(page.locator("#cards .insight")).toHaveCount(1);
+
+  await page.getByRole("button", { name: "7 days" }).click();
+  await expect(page.locator("#cards .insight")).toHaveCount(0);
+  await settle("7");
+  await expect(page.locator("#card-reasons h2")).toHaveText("7 day result");
+});
