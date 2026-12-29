@@ -1,0 +1,11 @@
+/* The extensions report. Cards, tables and buttons come from ../insights.css. */
+.extensions-report .eyebrow a { color: inherit; }
+.extensions-report .insight li { margin-bottom: 8px; }
+.extensions-report .insight ul { padding-left: 20px; margin: 0; }
+.extensions-report .plain-table th[scope="row"] { white-space: normal; max-width: none; overflow: visible; text-transform: none; letter-spacing: normal; font-size: 0.95rem; }
+.extensions-report .plain-table td, .extensions-report .plain-table th[scope="row"] { vertical-align: top; border-top: 1px solid var(--line); }
+.extensions-report .kind { display: block; font-weight: 400; font-size: 0.85rem; color: var(--ink-muted); }
+.extensions-report .weeks { margin-top: 16px; }
+@media (max-width: 480px) {
+  .extensions-report .plain-table { display: table; }
+}
