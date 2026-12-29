@@ -43,6 +43,6 @@ export function setupHoneypot(state, runChecks) {
     const trace = traceToScore(decisiveTraces(state, navigator.userAgent, document), state.report.verdict, scored);
     if (!trace) return;
     scored.add(trace);
-    runChecks(state);
+    runChecks(state, { sameRun: true });
   }, WATCH_INTERVAL_MS);
 }

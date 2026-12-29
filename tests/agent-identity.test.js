@@ -21,6 +21,7 @@ describe("agent identity", () => {
     const installed = identifyAgent({ surfaces: { extensions: { results: [{ detected: true, product_id: "claude-in-chrome" }] } } }, {});
     expect(installed.observed[0]).toMatchObject({ agent: "claude", driving: false });
     expect(redactForShare({ agent: installed }).agents).toEqual([]);
+    expect(redactReport({ agent: installed }, RUN).agent).toBeNull();
     expect(KNOWN_AGENTS.claude.extension_id).toBe(probes.probes.find((probe) => probe.product_id === "claude-in-chrome").extension_id);
   });
 

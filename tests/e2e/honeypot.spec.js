@@ -15,7 +15,10 @@ test("a script that clicks the trap is scored without pressing Run", async ({ pa
 
   const second = page.waitForResponse(isReport);
   await page.evaluate(() => document.getElementById("agentTrap").click());
-  const body = await (await second).json();
+  const rerun = await second;
+  // The same visit read again: it keeps its run id, so it is stored and counted once.
+  expect(rerun.request().headers()["x-tells-run"]).toBe((await first).request().headers()["x-tells-run"]);
+  const body = await rerun.json();
   expect(ids(body)).toContain("honeypot_triggered");
   expect(body.verdict.classification).toBe("likely_bot");
 });

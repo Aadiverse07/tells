@@ -103,8 +103,34 @@ export function redactReport(report, runId, now = new Date()) {
     asn_class: asnClass(server),
     interaction_completed: report?.client?.interaction?.task?.completed === true ? 1 : 0,
     // Built by the Worker from fixed names, plus bounded claims. The one place an extension is named on a row.
-    agent: report?.agent ? JSON.stringify(report.agent) : null
+    agent: storedAgent(report?.agent)
   };
+}
+
+// An agent that is only installed is not stored: the row names one seen driving the page, or what was claimed.
+function storedAgent(agent) {
+  const observed = (agent?.observed || []).filter((row) => row.driving);
+  const claimed = agent?.claimed || [];
+  return observed.length || claimed.length ? JSON.stringify({ observed, claimed }) : null;
+}
+
+// What a later reading of the same run may change. The time it arrived, and so its retention, stays.
+const REREAD = ["score", "classification", "risk", "reasons", "detections", "interaction_completed", "agent"];
+
+// The page runs again under the same run id when a trace shows up after the verdict. The visit keeps one row,
+// so it is counted once (the insert is ignored, and every counter hangs off it) and forgotten in one request.
+// The ledger statement counts the rewrite only when a value differed.
+function rereadStatements(env, period, row) {
+  const values = REREAD.map((column) => row[column]);
+  return [
+    env.REPORTS.prepare(
+      `UPDATE reports SET ${REREAD.map((column) => `${column} = ?`).join(", ")} WHERE run_id = ? AND (${REREAD.map((column) => `${column} IS NOT ?`).join(" OR ")})`
+    ).bind(...values, row.run_id, ...values),
+    env.REPORTS.prepare(
+      `INSERT INTO ledger (period, d1_writes) SELECT ?, 2 WHERE changes() > 0
+       ON CONFLICT(period) DO UPDATE SET d1_writes = d1_writes + 2`
+    ).bind(period)
+  ];
 }
 
 const COLUMNS = [
@@ -189,7 +215,8 @@ export async function persistReport(env, report, runId, now = new Date()) {
       env.REPORTS.prepare(`INSERT OR IGNORE INTO reports (${COLUMNS.join(", ")}) VALUES (${marks})`)
         .bind(...COLUMNS.map((column) => row[column])),
       ledgerAfterInsert(env, period, BUDGET.writesPerReport + ext.writes),
-      ...ext.statements
+      ...ext.statements,
+      ...rereadStatements(env, period, row)
     ]);
     return "stored";
   } catch (_) {

@@ -199,7 +199,7 @@ ${rows}
     </section>
     <section class="panel card card-plain share-note">
       <p>The score belongs to report schema ${escapeHtml(record.schema_version ?? "unknown")} and check catalog ${escapeHtml(record.catalog_version || "unknown")}. It was scored on <time datetime="${escapeHtml(record.scored_at)}">${escapeHtml(day(record.scored_at))}</time> and this link stops working on <time datetime="${escapeHtml(record.expires_at)}">${escapeHtml(day(record.expires_at))} at ${escapeHtml(clock(record.expires_at))} UTC</time>.</p>
-      <p>It shows only what the person who ran the check chose to share: the verdict, the score and each check's result. It leaves out the IP address, WebRTC addresses, fingerprint values, graphics card, fonts, browsing history length and extension results.</p>
+      <p>It shows only what the person who ran the check chose to share: the verdict, the score, each check's result and, if a browser agent was seen driving the page, its name. It leaves out the IP address, WebRTC addresses, fingerprint values, graphics card, fonts, browsing history length and extension results.</p>
     </section>`);
 }
 
