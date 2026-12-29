@@ -42,6 +42,7 @@ curl https://tells.blowhorn.ai/api/check
 | `/api/share` | POST | A private link to a redacted copy of a result, after the visitor presses Share this report |
 | `/s/<id>` | GET | The shared result page, until it expires (never indexed) |
 | `/api/insights?window=7\|30\|90` | GET | The insights report for that window: its cards, `as_of` day and `built_at` time |
+| `/api/insights/refresh` | POST | Rebuilds the insights windows (same six-hour guard and budget check as the scheduled job) and drops the cached report. Bearer token required. Status only, no report contents |
 
 `GET /api/check` and `POST /api/report` success bodies include `schema_version` (integer `1`). `POST /api/report` takes a JSON object of client readings; a scalar or array body is a 400 (an empty body scores with a null `client`), so a 200 body always matches the report schema. The report schema is `schemas/report.schema.json` and the check schema is `schemas/check.schema.json` (draft 2020-12, `$id` under `https://tells.blowhorn.ai/schemas/v1/`). The check body is the report body without `client` and `detections`. Download JSON and Copy JSON serialize that response, including `schema_version`. Check rows, `server.cloudflareBotManagement`, the interaction report, fingerprint stability, extension discovery (`schemas/extension-discovery.schema.json`, echoed at `client.surfaces.extensions` when the page collected it) and the in-browser report comparison have their own schemas in `schemas/`; unit tests validate the real Worker output against them. Extension discovery is display-only: catalog version, method, probe results, inconclusive rows, and plain-language insights. Stored catalog rows omit those probe hits.
 
@@ -165,19 +166,28 @@ A visitor opts out in the page footer ("Keep a redacted copy of my reports", kep
 
 ### Insights report
 
-[/insights/](https://tells.blowhorn.ai/insights/) is not a built page and no workflow produces it. The Worker's hourly scheduled job (`scheduled` in `src/worker.js`) rebuilds the report from the daily aggregates at most every six hours (`src/insights-store.js`) and stores one payload per window in the D1 table `insights_snapshot`. `GET /api/insights` reads that row and caches it for an hour; `as_of` is the report's day and `built_at` the time it was built. A deploy does not change the figures, and the figures do not wait for a deploy.
+[/insights/](https://tells.blowhorn.ai/insights/) is not a built page. The Worker's hourly scheduled job (`scheduled` in `src/worker.js`) rebuilds the report from the daily aggregates at most every six hours (`refreshInsights` in `src/insights-store.js`) and stores one payload per window in the D1 table `insights_snapshot`. `GET /api/insights` reads that row and caches it for an hour, and the share-card SVGs are cached the same way. `as_of` is the report's day and `built_at` the time it was built. A deploy does not change the figures, and the figures do not wait for a deploy.
 
-The report is rebuilt even when the compaction step before it fails, and the run still fails so the error is recorded. It is not rebuilt while the budget mode is `off` (a full budget or an unreadable ledger), because nothing is written then.
+The scheduled rebuild still runs when the compaction step before it fails, and that run still fails so the error is recorded. It does not rebuild while the budget mode is `off` (a full budget or an unreadable ledger), because nothing is written then.
 
-`.github/workflows/insights-freshness.yml` reads the live report once a day and fails when any window is more than 24 hours old, was never built, or cannot be read. GitHub sends the failure to whoever last changed the workflow's schedule. Run the same check by hand:
+`.github/workflows/insights-freshness.yml` reads the live report twice a day (09:41 and 21:41 UTC). When every window is 24 hours old or newer, the run succeeds and does nothing else. When any window is older than that, was never built, or cannot be read, the run calls `POST /api/insights/refresh`. That endpoint runs the same `refreshInsights`, under the same six-hour guard and the same budget check as the scheduled job (a report older than a day is past the guard), then deletes the cached `/api/insights` and `/insights/card/<id>.svg` responses. The run checks the live report again, a few times, and succeeds only when it is now fresh. It fails if `INSIGHTS_REFRESH_SECRET` is missing, or if the live report is still stale after the refresh.
+
+The refresh call takes an empty JSON body and an `Authorization: Bearer` token. The token is the Worker secret `INSIGHTS_REFRESH_SECRET`, compared in constant time, and the route answers 503 when that secret is not set. It is rate limited with the other API routes. The response is status only (`ok`, whether it rebuilt or skipped, and `built_at` per window). The Worker checks it against `schemas/insights-refresh-response.schema.json` before sending, and the workflow script checks the body it receives against the same schema. The request body is `schemas/insights-refresh-request.schema.json`. Set it as a GitHub Actions secret named `INSIGHTS_REFRESH_SECRET`; the deploy workflow copies it to the Worker secret of the same name on its next run. Do not put the value in the repo.
+
+If the run fails, a second job reads the live report once more. It sends mail to tells@blowhorn.ai only when that read is still over 24 hours old or cannot be read. The mail step uses `dawidd6/action-send-mail` with smtp.gmail.com port 465 and the GitHub secrets `MAIL_USERNAME` and `MAIL_PASSWORD`. Before it sends, the job checks that both secrets are set and fails with an Actions error naming `MAIL_USERNAME` and `MAIL_PASSWORD` when one is missing. A failed run whose report is already fresh does not send mail.
+
+The later schedule is there because a scheduled run that GitHub never starts does not count as a failure, so the mail step does not run. If the morning run is dropped, the evening run still refreshes a stale report and mails only if that run fails while the data is stale. If GitHub drops both runs, or turns scheduled workflows off after 60 days without activity (see Deploy), nothing runs and no mail is sent.
+
+Check by hand, without refreshing, or refresh when you set the secret:
 
 ```bash
-pnpm check:insights                                               # the live site
+pnpm check:insights                                               # the live site, exit 1 when stale
 node scripts/check-insights-freshness.mjs --max-age-hours 8       # a tighter limit
 node scripts/check-insights-freshness.mjs --origin http://127.0.0.1:8787   # a local "pnpm dev"
+node scripts/check-insights-freshness.mjs --refresh               # republish when stale; needs INSIGHTS_REFRESH_SECRET
 ```
 
-When it fails, look at the scheduled invocations of the `blowhorn-tells` Worker in the Cloudflare dashboard, then at the budget mode above.
+When a refresh cannot bring the report forward, look at the scheduled invocations of the `blowhorn-tells` Worker in the Cloudflare dashboard, then at the budget mode above.
 
 ### Shared results
 

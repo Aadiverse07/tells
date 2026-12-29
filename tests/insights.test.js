@@ -127,6 +127,22 @@ describe("insights routes", () => {
     expect(await refreshInsights(env, new Date())).toMatchObject({ skipped: "fresh" });
   });
 
+  it("skips inside the six-hour window, rebuilds after it, and skips when there is no database", async () => {
+    const env = createWorkerEnv({ REPORTS: createD1(), RAW: createR2() });
+    const first = new Date("2026-11-25T10:00:00.000Z");
+    await refreshInsights(env, first);
+    const scans = () => env.REPORTS.queries.filter((q) => /FROM agg_counts/.test(q)).length;
+    const before = scans();
+    const second = new Date(first.getTime() + 60 * 1000);
+    expect(await refreshInsights(env, second)).toMatchObject({ skipped: "fresh" });
+    expect(scans()).toBe(before);
+    const third = new Date(first.getTime() + 7 * 3600 * 1000);
+    expect(await refreshInsights(env, third)).toMatchObject({ built: 3 });
+    expect(scans()).toBeGreaterThan(before);
+    expect((await env.REPORTS.prepare("SELECT built_at FROM insights_snapshot WHERE window = 90").first()).built_at).toBe(third.toISOString());
+    expect(await refreshInsights({}, third)).toEqual({ skipped: "no-db" });
+  });
+
   it("answers empty before the first build, without a scan", async () => {
     const d1 = createD1();
     const env = createWorkerEnv({ REPORTS: d1, RAW: createR2() });

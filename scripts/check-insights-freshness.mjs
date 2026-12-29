@@ -1,16 +1,20 @@
 #!/usr/bin/env node
 // Reads the insights report a deployed Tells serves and fails when any window's report is older than allowed.
-// The Worker rebuilds the report every six hours from its own scheduled job, so nothing in this repository
-// produces it; this check is how a report that has stopped being rebuilt gets noticed.
-// .github/workflows/insights-freshness.yml runs it once a day.
+// The Worker rebuilds the report from its own scheduled job. With --refresh, a stale report is republished
+// through POST /api/insights/refresh and checked again. .github/workflows/insights-freshness.yml runs that
+// path twice a day. Without --refresh the command only reads, which is what `pnpm check:insights` does.
 
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { WINDOWS } from "../src/insights.js";
+import { validateInsightsRefreshRequest } from "../public/generated/validate-insights-refresh-request.js";
+import { validateInsightsRefreshResponse } from "../public/generated/validate-insights-refresh-response.js";
 
 const DEFAULT_ORIGIN = "https://tells.blowhorn.ai";
 const DEFAULT_MAX_AGE_HOURS = 24;
 const FETCH_TIMEOUT_MS = 30000;
+// Immediate read, then two waits, so a cache purge can propagate before the run decides the report is still stale.
+export const RECHECK_DELAYS_MS = [0, 5000, 20000];
 
 const HELP = `Check that the Tells insights report is being rebuilt.
 
@@ -19,19 +23,25 @@ was built. Exits 1 when a report is older than the allowed age, was never built,
 read. A report is judged by its built_at time; one from a Worker that predates built_at is judged by its
 as_of day instead.
 
-Usage: node scripts/check-insights-freshness.mjs [--origin <url>] [--max-age-hours <hours>]
+With --refresh, a stale report is republished: the command POSTs /api/insights/refresh with
+INSIGHTS_REFRESH_SECRET (a bearer token, taken from the environment, never from a flag) and checks again.
+It exits 0 only when the live report is fresh afterwards.
+
+Usage: node scripts/check-insights-freshness.mjs [--origin <url>] [--max-age-hours <hours>] [--refresh]
 
 Options:
   --origin <url>           The site to read. Default: ${DEFAULT_ORIGIN}
   --max-age-hours <hours>  The oldest a report may be. Default: ${DEFAULT_MAX_AGE_HOURS}
+  --refresh                When the report is stale, ask the Worker to rebuild it. Needs INSIGHTS_REFRESH_SECRET.
   --help                   Show this text.
 
 Examples:
   node scripts/check-insights-freshness.mjs
   node scripts/check-insights-freshness.mjs --max-age-hours 8
   node scripts/check-insights-freshness.mjs --origin http://127.0.0.1:8787   # a local "pnpm dev"
+  node scripts/check-insights-freshness.mjs --refresh                         # republish when stale
 
-Exit codes: 0 every window is fresh, 1 a window is stale or unreadable, 2 a bad flag.`;
+Exit codes: 0 every window is fresh (after a refresh, when --refresh is set). 1 a window is stale or unreadable, the refresh secret is missing, or the refresh did not make the report fresh. 2 a bad flag.`;
 
 export function parseFreshnessArgs(argv) {
   const { values } = parseArgs({
@@ -39,6 +49,7 @@ export function parseFreshnessArgs(argv) {
     options: {
       origin: { type: "string", default: DEFAULT_ORIGIN },
       "max-age-hours": { type: "string", default: String(DEFAULT_MAX_AGE_HOURS) },
+      refresh: { type: "boolean", default: false },
       help: { type: "boolean", default: false }
     }
   });
@@ -52,7 +63,7 @@ export function parseFreshnessArgs(argv) {
   if (!Number.isFinite(maxAgeHours) || maxAgeHours <= 0) {
     throw new Error(`--max-age-hours must be a number above 0, got "${values["max-age-hours"]}"`);
   }
-  return { origin, maxAgeHours, help: values.help };
+  return { origin, maxAgeHours, refresh: values.refresh, help: values.help };
 }
 
 // Judges one /api/insights body. Returns { ok, detail }; detail is one sentence for the log.
@@ -88,7 +99,7 @@ export async function checkFreshness({ origin, maxAgeHours, now = new Date(), fe
     const url = `${origin}/api/insights?window=${days}`;
     let result;
     try {
-      const response = await fetchImpl(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+      const response = await fetchImpl(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), cache: "no-store", headers: { "Cache-Control": "no-cache" } });
       result = response.ok
         ? assessInsights(await response.json(), now, maxAgeHours)
         : { ok: false, detail: `${url} answered HTTP ${response.status}` };
@@ -100,6 +111,109 @@ export async function checkFreshness({ origin, maxAgeHours, now = new Date(), fe
     results.push({ window: days, ...result });
   }
   return results;
+}
+
+function failureReason(error) {
+  return [error?.message || String(error), error?.cause?.code || error?.cause?.message].filter(Boolean).join(": ");
+}
+
+// POSTs the refresh endpoint and checks the body against the response schema. The secret is sent only as a
+// bearer token. The detail line names the outcome and never the token.
+export async function requestInsightsRefresh({ origin, secret, fetchImpl = fetch }) {
+  const requestBody = {};
+  if (!validateInsightsRefreshRequest(requestBody)) {
+    return { ok: false, detail: "the refresh request does not match its schema" };
+  }
+  const url = `${origin}/api/insights/refresh`;
+  let response;
+  try {
+    response = await fetchImpl(url, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${secret}`,
+        "content-type": "application/json"
+      },
+      body: "{}",
+      redirect: "manual",
+      cache: "no-store",
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
+    });
+  } catch (error) {
+    return { ok: false, detail: `${url} could not be called: ${failureReason(error)}` };
+  }
+  if (response.status >= 300 && response.status < 400) {
+    return { ok: false, detail: `${url} answered HTTP ${response.status}` };
+  }
+  let payload;
+  try {
+    payload = await response.json();
+  } catch (_) {
+    return { ok: false, detail: `${url} answered HTTP ${response.status} with a body that is not JSON` };
+  }
+  if (!validateInsightsRefreshResponse(payload)) {
+    return { ok: false, detail: `${url} answered HTTP ${response.status} with a body that does not match the insights refresh schema` };
+  }
+  // rebuilt false with skipped "fresh" means the stored build is under six hours old: nothing was written,
+  // and the re-check decides whether the live report is fresh.
+  const settled = payload.rebuilt === true || payload.skipped === "fresh";
+  if (!response.ok || payload.ok !== true || !settled) {
+    const why = payload.error || payload.skipped || `HTTP ${response.status}`;
+    return { ok: false, detail: `${url} did not rebuild the report (${why})` };
+  }
+  const built = (payload.windows || []).map((window) => `${window.window}-day at ${window.built_at}`).join(", ");
+  return { ok: true, detail: built ? `rebuilt ${built}` : "rebuilt", payload };
+}
+
+const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Checks, and when the report is stale asks the Worker to rebuild it, then checks again. Succeeds only when
+// the live report is fresh. A missing secret fails before any refresh call.
+export async function ensureInsightsFresh({
+  origin,
+  maxAgeHours,
+  now,
+  fetchImpl = fetch,
+  secret,
+  sleep = defaultSleep,
+  delays = RECHECK_DELAYS_MS
+}) {
+  const read = () => checkFreshness({ origin, maxAgeHours, now, fetchImpl });
+  const first = await read();
+  if (first.every((result) => result.ok)) {
+    return { ok: true, refreshed: false, first, results: first };
+  }
+  const token = typeof secret === "string" ? secret.trim() : "";
+  if (token.length === 0) {
+    return { ok: false, refreshed: false, reason: "missing-secret", first, results: first };
+  }
+  const refresh = await requestInsightsRefresh({ origin, secret: token, fetchImpl });
+  // The refresh answer can fail after the rebuild was stored (a timeout, a lost response), so the live report
+  // is read again either way, and a fresh report succeeds.
+  let results = first;
+  for (const delay of delays) {
+    if (delay > 0) await sleep(delay);
+    results = await read();
+    if (results.every((result) => result.ok)) {
+      return { ok: true, refreshed: true, first, results, refresh };
+    }
+  }
+  return { ok: false, refreshed: false, reason: refresh.ok ? "still-stale" : "refresh-failed", first, results, refresh };
+}
+
+function printResults(origin, results) {
+  for (const result of results) {
+    console.log(`${result.ok ? "fresh" : "STALE"}  ${origin} ${result.window}-day report: ${result.detail}`);
+  }
+}
+
+function failureLine(outcome, maxAgeHours) {
+  if (outcome.reason === "missing-secret") {
+    return "INSIGHTS_REFRESH_SECRET is not set, so the stale insights report was not refreshed. Set that secret on the Worker and as a GitHub Actions secret of the same name. See \"Insights report\" in README.md.";
+  }
+  if (outcome.reason === "refresh-failed") {
+    return `The insights refresh did not rebuild the report: ${outcome.refresh?.detail || "the refresh failed"}.`;
+  }
+  return `The insights report is still older than the ${maxAgeHours} hours allowed after a refresh. The Worker's scheduled job rebuilds it (src/worker.js, src/insights-store.js); see "Insights report" in README.md.`;
 }
 
 async function main(argv) {
@@ -114,13 +228,28 @@ async function main(argv) {
     console.log(HELP);
     return 0;
   }
-  const results = await checkFreshness(options);
-  for (const result of results) {
-    console.log(`${result.ok ? "fresh" : "STALE"}  ${options.origin} ${result.window}-day report: ${result.detail}`);
+  if (options.refresh) {
+    const outcome = await ensureInsightsFresh({
+      origin: options.origin,
+      maxAgeHours: options.maxAgeHours,
+      secret: process.env.INSIGHTS_REFRESH_SECRET
+    });
+    printResults(options.origin, outcome.first);
+    if (outcome.refresh) {
+      console.log(`${outcome.refresh.ok ? "refreshed" : "REFRESH FAILED"}  ${outcome.refresh.detail}`);
+    }
+    if (outcome.results !== outcome.first) printResults(options.origin, outcome.results);
+    if (!outcome.ok) {
+      console.error(failureLine(outcome, options.maxAgeHours));
+      return 1;
+    }
+    return 0;
   }
+  const results = await checkFreshness(options);
+  printResults(options.origin, results);
   const stale = results.filter((result) => !result.ok);
   if (stale.length) {
-    console.error(`${stale.length} of ${results.length} insights reports failed the check. The Worker's hourly scheduled job rebuilds them (src/worker.js, src/insights-store.js); see "Insights report" in README.md for what stops it.`);
+    console.error(`${stale.length} of ${results.length} insights reports failed the check. The daily workflow refreshes a stale report; this command only checks unless --refresh is set. The Worker's hourly scheduled job also rebuilds them (src/worker.js, src/insights-store.js); see "Insights report" in README.md for what stops it.`);
     return 1;
   }
   return 0;

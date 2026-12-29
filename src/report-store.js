@@ -126,7 +126,10 @@ function planChunk(env, part, cutoff, objects, day) {
   return { statements, count: part.length, cells: cells.size, objects: objects.length };
 }
 
-export async function compactReports(env, now = new Date()) {
+// The budget state the scheduled job acts on: { skipped: "no-db" }, { skipped: "ledger-unreadable", mode: "off" },
+// or { mode }. The insights refresh endpoint reads the same state, so it stops writing exactly when the
+// scheduled job does.
+export async function readBudgetState(env, now = new Date()) {
   if (!env?.REPORTS) return { skipped: "no-db" };
   const usage = await readUsage(env, now);
   if (!usage) return { skipped: "ledger-unreadable", mode: "off" };
@@ -134,7 +137,13 @@ export async function compactReports(env, now = new Date()) {
   const month = await env.REPORTS.prepare("SELECT COALESCE(SUM(r2_puts), 0) AS puts FROM ledger WHERE period >= ?")
     .bind(monthStart).first();
   usage.monthClassA = month?.puts || 0;
-  const mode = computeMode(usage);
+  return { mode: computeMode(usage) };
+}
+
+export async function compactReports(env, now = new Date()) {
+  const budget = await readBudgetState(env, now);
+  if (budget.skipped) return budget;
+  const mode = budget.mode;
   if (mode === "off") return { mode };
 
   const cutoff = hourStart(now).toISOString();

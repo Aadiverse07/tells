@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tells.blowhorn.ai/schemas/v1/insights-refresh-request.schema.json",
+  "title": "Insights refresh request",
+  "description": "Body of POST /api/insights/refresh. The call takes no fields. An empty object is the whole body, and the Worker always rebuilds every insights window. The bearer token is the Authorization header, not a property of this object.",
+  "type": "object",
+  "additionalProperties": false,
+  "maxProperties": 0,
+  "properties": {}
+}

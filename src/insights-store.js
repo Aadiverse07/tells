@@ -1,7 +1,8 @@
 import { WINDOWS, buildInsights, windowStart } from "./insights.js";
 
-// The aggregates scan is the one expensive read (about 200k rows for 90 days). It runs from the scheduled job, at
-// most once every REFRESH_HOURS, one scan for all windows. Requests only ever read the stored payload (one row).
+// The aggregates scan is the one expensive read (about 200k rows for 90 days). It runs from the scheduled job and
+// from the refresh endpoint, at most once every REFRESH_HOURS, one scan for all windows. A report older than a day
+// is always past that window, so the refresh endpoint rebuilds it. Requests only ever read the stored payload.
 const REFRESH_HOURS = 6;
 
 export async function refreshInsights(env, now = new Date()) {

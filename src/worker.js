@@ -9,6 +9,8 @@ import {
 } from "./report-catalog.js";
 import { BUDGET } from "./report-budget.js";
 import { WINDOWS, shareCardSvg } from "./insights.js";
+import { insightsApiCacheRequest, insightsCardCacheRequest, wantsFreshInsights } from "./insights-cache.js";
+import { handleInsightsRefresh, insightsRefreshResponse } from "./insights-refresh.js";
 import { readInsightsPayload, refreshInsights } from "./insights-store.js";
 import { collectionStats, compactReports, pruneReports } from "./report-store.js";
 import { SCHEMA_VERSION } from "./schema-version.js";
@@ -67,6 +69,14 @@ export default {
       if (url.pathname.startsWith("/api/")) {
         const rateLimit = await checkApiRateLimit(request, env);
         if (!rateLimit.allowed) {
+          // The refresh route answers every body in its own schema, the rate-limit refusal included.
+          if (url.pathname === "/api/insights/refresh") {
+            return insightsRefreshResponse(
+              { ok: false, error: rateLimit.responseBody.error },
+              429,
+              { "Retry-After": String(API_RATE_LIMIT_RETRY_AFTER_SECONDS) }
+            );
+          }
           return json(rateLimit.responseBody, 429, {
             "Retry-After": String(API_RATE_LIMIT_RETRY_AFTER_SECONDS)
           });
@@ -124,14 +134,22 @@ export default {
         return new Response(request.method === "HEAD" ? null : page, { status: record ? 200 : 404, headers: SHARE_HEADERS });
       }
 
+      // Rebuild of the stored report on request. The daily freshness workflow calls this when a window is stale.
+      // The bearer is INSIGHTS_REFRESH_SECRET. Authorization is not added to the CORS allow-list, so a page on
+      // another origin cannot send it. The response is status only and is not cached.
+      if (url.pathname === "/api/insights/refresh" && request.method === "POST") {
+        const cache = typeof caches !== "undefined" ? caches.default : null;
+        return handleInsightsRefresh(request, env, cache);
+      }
+
       // The insights report. Reads one precomputed row (rebuilt by the scheduled job), cached for an hour.
       if (url.pathname === "/api/insights" && request.method === "GET") {
         const days = Number(url.searchParams.get("window") || 30);
         if (!WINDOWS.includes(days)) return json({ ok: false, error: `window must be one of ${WINDOWS.join(", ")}` }, 400);
         if (!env.REPORTS) return json({ enabled: false, empty: true, cards: [] });
         const cache = typeof caches !== "undefined" ? caches.default : null;
-        const cacheKey = new Request(`${url.origin}/api/insights?window=${days}`);
-        const cached = cache ? await cache.match(cacheKey) : null;
+        const cacheKey = insightsApiCacheRequest(url.origin, days);
+        const cached = cache && !wantsFreshInsights(request) ? await cache.match(cacheKey) : null;
         if (cached) return cached;
         const stored = await readInsightsPayload(env, days);
         const headers = { "Cache-Control": `public, max-age=${stored ? 3600 : 300}` };
@@ -148,7 +166,7 @@ export default {
         const days = Number(url.searchParams.get("window") || 30);
         if (!WINDOWS.includes(days) || !env.REPORTS) return new Response("Not found", { status: 404 });
         const cache = typeof caches !== "undefined" ? caches.default : null;
-        const cacheKey = new Request(`${url.origin}/insights/card/${shareMatch[1]}.svg?window=${days}`);
+        const cacheKey = insightsCardCacheRequest(url.origin, shareMatch[1], days);
         const cached = cache ? await cache.match(cacheKey) : null;
         if (cached) return cached;
         const stored = await readInsightsPayload(env, days);

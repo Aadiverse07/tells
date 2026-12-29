@@ -6,7 +6,8 @@ const API_RATE_LIMITED_MESSAGE = "Rate limit exceeded. Please retry shortly.";
 const API_ROUTES = new Set([
   "/api/check",
   "/api/ping",
-  "/api/report"
+  "/api/report",
+  "/api/insights/refresh"
 ]);
 
 export const API_RATE_LIMIT_RETRY_AFTER_SECONDS = 60;
