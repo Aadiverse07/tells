@@ -1,5 +1,6 @@
 import { CARD_ART } from "./card-art.js";
 import { INFO_REASONS } from "./report-catalog.js";
+import { EXT_PRODUCT_DIM, EXT_RUN_DIM, PRODUCTS } from "./extension-counts.js";
 // The insights report (blowhorn-ai/tells#107): cards computed from the daily aggregates in agg_counts.
 // Everything here reads aggregate counts only. No card holds anything from one visitor.
 
@@ -8,6 +9,10 @@ export const WINDOWS = [7, 30, 90];
 // Share-card paths (/insights/card/<id>.svg) and the cache keys a refresh purges. One list, so a new card is both.
 export const CARD_IDS = Object.keys(CARD_ART);
 const FLAGGED = (cls) => cls !== "likely_human";
+
+// A product is shown only from this many runs in the window, so a figure never points at a few visitors.
+export const EXTENSION_MIN_RUNS = 5;
+export const EXTENSION_NOTE = "Detection is partial: id probes run on Chromium browsers only, and a miss is not proof that an extension is absent. Shares are of runs that reported extension checks, from a sample of visitors.";
 
 const pct = (n, d) => (d > 0 ? Math.round((1000 * n) / d) / 10 : 0);
 const plural = (n, word) => `${n.toLocaleString("en-US")} ${word}${n === 1 ? "" : "s"}`;
@@ -64,6 +69,51 @@ function tally(rows) {
     .filter(([key]) => key.startsWith(`${name}\u0000`))
     .map(([key, n]) => ({ k: key.slice(name.length + 1), n }));
   return { dim, total: map.get("total\u0000all") || 0 };
+}
+
+// The Monday that starts the UTC week a day falls in.
+export function weekStart(day) {
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+  return date.toISOString().slice(0, 10);
+}
+
+// Products ranked by the share of runs with extension checks that found them, and the same shares by week. Only
+// catalog products are read, and only those with EXTENSION_MIN_RUNS runs in the window.
+function extensionData(rows) {
+  const runs = new Map();
+  const found = new Map();
+  const weeks = new Map();
+  const week = (day) => {
+    const key = weekStart(day);
+    if (!weeks.has(key)) weeks.set(key, { week: key, runs: 0, found: new Map() });
+    return weeks.get(key);
+  };
+  for (const row of rows) {
+    const n = Number(row.n || 0);
+    if (row.dim === EXT_RUN_DIM && row.k === "all") {
+      runs.set("all", (runs.get("all") || 0) + n);
+      week(row.day).runs += n;
+    } else if (row.dim === EXT_PRODUCT_DIM && PRODUCTS.has(row.k)) {
+      found.set(row.k, (found.get(row.k) || 0) + n);
+      const w = week(row.day);
+      w.found.set(row.k, (w.found.get(row.k) || 0) + n);
+    }
+  }
+  const withChecks = runs.get("all") || 0;
+  const products = [...found.entries()]
+    .filter(([, n]) => n >= EXTENSION_MIN_RUNS && withChecks > 0)
+    .map(([id, n]) => ({ id, name: PRODUCTS.get(id).name, category: PRODUCTS.get(id).category, runs: n, share: pct(Math.min(n, withChecks), withChecks) }))
+    .sort((a, b) => b.runs - a.runs || a.id.localeCompare(b.id));
+  const shown = new Set(products.map((p) => p.id));
+  const byWeek = [...weeks.values()].filter((w) => w.runs > 0).sort((a, b) => a.week.localeCompare(b.week))
+    .map((w) => ({
+      week: w.week,
+      runs: w.runs,
+      products: [...w.found.entries()].filter(([id]) => shown.has(id)).map(([id, n]) => ({ id, runs: n, share: pct(Math.min(n, w.runs), w.runs) }))
+        .sort((a, b) => b.runs - a.runs || a.id.localeCompare(b.id))
+    }));
+  return { runsWithChecks: withChecks, products, weeks: byWeek };
 }
 
 function top(list, count) {
@@ -183,6 +233,14 @@ export function buildInsights(rows, windowDays, now = new Date()) {
   if (standouts.length) {
     const s = standouts[0];
     cards.push(card("standouts", "Standouts", `${s.cohort} is flagged ${s.excess > 0 ? "more" : "less"} than the overall rate: ${s.share}% against ${pct(allFlagged, total)}% (${plural(s.runs, "run")})`, { standouts }));
+  }
+
+  const ext = extensionData(counted);
+  if (ext.products.length) {
+    const lead = ext.products[0];
+    cards.push(card("extensions", "Extensions found", `${lead.name} was found in ${lead.share}% of runs with extension checks`,
+      { products: ext.products, weeks: ext.weeks, min_runs: EXTENSION_MIN_RUNS, note: EXTENSION_NOTE },
+      { sample: ext.runsWithChecks }));
   }
 
   return { ...label, empty: false, cards };

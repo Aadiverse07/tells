@@ -93,6 +93,21 @@ const CARDS = [
     as_of: "2026-12-03",
     quote: "Unexpected rates",
     data: { standouts: [{ cohort: "HeadlessChrome on Linux", runs: 15, flagged: 15, share: 100, expected: 6, excess: 9 }] }
+  },
+  {
+    id: "extensions",
+    title: "Extensions found",
+    headline: "Grammarly was found in 25% of runs with extension checks",
+    sample: 40,
+    window_days: 30,
+    as_of: "2026-12-03",
+    quote: "Grammarly was found in 25% of runs with extension checks",
+    data: {
+      products: [{ id: "grammarly", name: "Grammarly", category: "writing_assistant", runs: 10, share: 25 }],
+      weeks: [{ week: "2026-11-30", runs: 40, products: [{ id: "grammarly", runs: 10, share: 25 }] }],
+      min_runs: 5,
+      note: "Detection is partial: id probes run on Chromium browsers only, and a miss is not proof that an extension is absent."
+    }
   }
 ];
 
@@ -109,7 +124,7 @@ test("insights only show View as table on chart/tile cards, not single-stat or p
     await expect(page.locator(`#card-${id} [data-share]`)).toHaveCount(1);
   }
 
-  for (const id of ["reasons", "verdicts", "pairs", "datacenter", "browsers", "countries"]) {
+  for (const id of ["reasons", "verdicts", "pairs", "datacenter", "browsers", "countries", "extensions"]) {
     const toggle = page.locator(`#card-${id} [data-plain]`);
     await expect(toggle).toHaveCount(1);
     await expect(toggle).toHaveText("View as table");
@@ -120,6 +135,14 @@ test("insights only show View as table on chart/tile cards, not single-stat or p
   await expect(page.locator("#card-reasons")).toHaveClass(/as-table/);
   await expect(reasonsToggle).toHaveText("View as bars");
   await expect(reasonsToggle).toHaveAttribute("aria-pressed", "true");
+
+  const weeks = page.locator("#card-extensions [data-weeks]");
+  await expect(page.locator("#card-extensions .ext-weeks")).toBeHidden();
+  await weeks.click();
+  await expect(page.locator("#card-extensions")).toHaveClass(/by-week/);
+  await expect(page.locator("#card-extensions .ext-weeks")).toBeVisible();
+  await expect(page.locator("#card-extensions .ext-ranked")).toBeHidden();
+  await expect(weeks).toHaveAttribute("aria-pressed", "true");
 });
 
 // Holds each window's response until the test settles it, so the arrival order is fixed.

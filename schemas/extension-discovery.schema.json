@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://tells.blowhorn.ai/schemas/v1/extension-discovery.schema.json",
   "title": "Extension discovery",
-  "description": "Display-only extension probe result posted on client.surfaces.extensions and echoed on POST /api/report. schema_version stays 1. A miss, a timeout, or a probe that never started is inconclusive, not proof of absence. Nothing in this object changes the verdict. Stored catalog rows omit it.",
+  "description": "Display-only extension probe result posted on client.surfaces.extensions and echoed on POST /api/report. schema_version stays 1. A miss, a timeout, or a probe that never started is inconclusive, not proof of absence. Nothing in this object changes the verdict. Stored catalog rows omit it. A stored run adds only daily totals: one for a run with extension checks and one for each catalog product found, never stored with the report.",
   "type": "object",
   "additionalProperties": false,
   "required": [

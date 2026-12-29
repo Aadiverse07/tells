@@ -148,9 +148,19 @@
         <code>client.surfaces.extensions</code>
         (<code>schemas/extension-discovery.schema.json</code>): the probe catalog
         version, the method, timeouts and budget, each result's category,
-        inconclusive rows, page markers and announced wallets, and plain-language insights. Stored catalog rows still
+        inconclusive rows, page markers and announced wallets, and plain-language insights. Stored catalog rows
         omit probe hits, including names, ids, URLs, categories, and insight text
         (issue 106).</p>
+      <p>The one trace is a daily total. When a run is stored, each product found
+        from the two catalogs above adds one to that product's count for the day,
+        and the run adds one to the count of runs with extension checks. Wallet
+        names, extension ids, URLs and any other text from the visitor are never
+        counted, and no total is tied to a report. The
+        <a href="/insights/#card-extensions">Extensions found</a> insight shows the
+        share of those runs that found each product, ranked and by week, and lists
+        a product only from 5 runs in the window. Detection is partial, id probes
+        run on Chromium browsers only, and a miss is not proof of absence. It is a
+        sample of visitors, and it never changes a score.</p>
     </section>
 
     <section class="panel card card-paper">

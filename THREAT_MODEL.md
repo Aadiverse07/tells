@@ -26,6 +26,11 @@ place against it, and what the figures should and should not be read as.
   `src/insights.js`). A day over the cap is scaled down across every dimension at once, so a flood
   cannot move a card, and the payload's `capped_days` names the day, the observed count and the
   counted count. The insights page shows that note when it happens.
+- **Extension totals (#207).** The extensions card reads daily totals keyed by product ids from the
+  two extension catalogs, never by visitor text, so a crafted report cannot add a key. It can still
+  raise a count, so the volume cap above applies to those totals too, and a product is shown only
+  from 5 runs in the window, so a few submissions cannot name one. Detection is partial and a hit
+  from a page marker can be left by a script: the card is a sample, not an inventory.
 - **Labels.** Every claim carries its sample size, its window and "This is a sample of visitors,
   not the whole web."
 

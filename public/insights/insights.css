@@ -31,6 +31,8 @@
 .insights-page .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 8px; list-style: none; margin: 0; padding: 0; }
 .insights-page .tiles li { background: linear-gradient(rgba(0, 179, 159, var(--a)), rgba(0, 179, 159, var(--a))), #A6EBDF; color: var(--on-teal); border-radius: 8px; padding: 10px 8px; display: flex; flex-direction: column; align-items: center; }
 .insights-page .as-table .tiles { display: block; }
+.insights-page .ext-weeks, .insights-page .by-week .ext-ranked { display: none; }
+.insights-page .by-week .ext-weeks { display: block; }
 .insights-page .up { color: var(--warn-ink); }
 .insights-page .down { color: var(--link); }
 .insights-page .try { margin: 12px 0 4px; }

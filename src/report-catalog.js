@@ -1,10 +1,12 @@
 // The reports catalog: a redacted record of each visitor report, kept so the checks can be reported on later.
 // Redaction is an allow list. Nothing is copied that is not named here: no IP address, no headers, no WebRTC
 // candidates, no fingerprint values, no URLs and no referrer. Extension discovery is not named here either:
-// no product names, ids, URLs, categories, insight text, or scheme URLs, and no coarse aggregates.
+// no product names, ids, URLs, categories, insight text, or scheme URLs. The one trace is the daily counters
+// that persistReport adds to agg_counts (src/extension-counts.js): catalog product ids and a run count, no row.
 
 import catalog from "../schemas/check-catalog.json" with { type: "json" };
 import { BUDGET, computeMode } from "./report-budget.js";
+import { EXT_PRODUCT_DIM, EXT_RUN_DIM, extensionCounters } from "./extension-counts.js";
 
 export const RETENTION_DAYS = 90; // the longest retention; report-budget.js shortens it when the budget fills
 
@@ -147,6 +149,22 @@ function ledgerAfterInsert(env, period, writes) {
   ).bind(period, writes);
 }
 
+// The extension counters follow the ledger statement in the same batch. Each is guarded by changes(): the ledger
+// statement changes one row only when the insert stored the run, so a retried run adds nothing, and a failure
+// rolls the whole batch back. Each counter is one more row written, so it is added to the ledger.
+function extensionStatements(env, period, report) {
+  const { ran, products } = extensionCounters(report);
+  if (!ran) return { statements: [], writes: 0 };
+  const keys = [[EXT_RUN_DIM, "all"], ...products.map((id) => [EXT_PRODUCT_DIM, id])];
+  return {
+    writes: keys.length,
+    statements: keys.map(([dim, k]) => env.REPORTS.prepare(
+      `INSERT INTO agg_counts (day, dim, k, n) SELECT ?, ?, ?, 1 WHERE changes() > 0
+       ON CONFLICT(day, dim, k) DO UPDATE SET n = n + 1`
+    ).bind(period, dim, k))
+  };
+}
+
 // Returns "stored", "counted", or false.
 export async function persistReport(env, report, runId, now = new Date()) {
   if (!env?.REPORTS || !validRunId(runId)) return false;
@@ -163,10 +181,12 @@ export async function persistReport(env, report, runId, now = new Date()) {
     }
     const row = redactReport(report, runId, now);
     const marks = COLUMNS.map(() => "?").join(", ");
+    const ext = extensionStatements(env, period, report);
     await env.REPORTS.batch([
       env.REPORTS.prepare(`INSERT OR IGNORE INTO reports (${COLUMNS.join(", ")}) VALUES (${marks})`)
         .bind(...COLUMNS.map((column) => row[column])),
-      ledgerAfterInsert(env, period, BUDGET.writesPerReport)
+      ledgerAfterInsert(env, period, BUDGET.writesPerReport + ext.writes),
+      ...ext.statements
     ]);
     return "stored";
   } catch (_) {
