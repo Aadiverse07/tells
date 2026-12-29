@@ -45,6 +45,7 @@ function clip(message) {
 // bug cannot ship report contents or an unexpected field.
 export function insightsRefreshResponse(body, status, headers = {}) {
   if (validateInsightsRefreshResponse(body)) return json(body, status, { ...NO_STORE, ...headers });
+  console.error(SCHEMA_FAILURE.error, validateInsightsRefreshResponse.errors);
   return json(SCHEMA_FAILURE, 500, NO_STORE);
 }
 
@@ -112,6 +113,7 @@ export async function handleInsightsRefresh(request, env, cache, now = new Date(
   try {
     return await performInsightsRefresh(request, env, cache, now);
   } catch (error) {
+    if (!(error instanceof HttpError)) console.error("Insights refresh failed", error);
     const status = error instanceof HttpError ? error.status : 500;
     const message = error instanceof HttpError ? error.message : "Insights refresh failed";
     return insightsRefreshResponse({ ok: false, error: clip(message) }, status);

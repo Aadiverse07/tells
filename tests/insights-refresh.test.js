@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import Ajv2020 from "ajv/dist/2020.js";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildValidatorSource, VALIDATORS } from "../scripts/build-validators.mjs";
 import { insightsCacheRequests, wantsFreshInsights } from "../src/insights-cache.js";
 import { refreshInsights } from "../src/insights-store.js";
@@ -321,6 +321,28 @@ describe("POST /api/insights/refresh", () => {
     expect(JSON.stringify(body)).not.toContain("cards");
     expect(validateInsightsRefreshResponse(body)).toBe(true);
     expect(validateResponse(body)).toBe(true);
+  });
+
+  it("logs the cause of a failure that the response does not carry", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      for (const [table, status] of [["agg_counts", 500], ["ledger", 503]]) {
+        logged.mockClear();
+        const env = envWith();
+        const cause = new Error(`D1 failed reading ${table}`);
+        const prepare = env.REPORTS.prepare.bind(env.REPORTS);
+        env.REPORTS.prepare = (query) => {
+          if (query.includes(`FROM ${table}`)) throw cause;
+          return prepare(query);
+        };
+        const response = await post(env, { authorization: `Bearer ${SECRET}` });
+        expect(response.status).toBe(status);
+        expect(await response.text()).not.toContain(cause.message);
+        expect(logged.mock.calls.flat()).toContain(cause);
+      }
+    } finally {
+      logged.mockRestore();
+    }
   });
 
   it("leaves other methods on the refresh path alone", async () => {

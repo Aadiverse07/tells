@@ -126,7 +126,8 @@ export async function readUsage(env, now = new Date()) {
       rawBytes: held?.v || 0,
       monthClassA: 0
     };
-  } catch (_) {
+  } catch (error) {
+    console.error("Usage ledger could not be read", error);
     return null;
   }
 }

@@ -187,7 +187,7 @@ node scripts/check-insights-freshness.mjs --origin http://127.0.0.1:8787   # a l
 node scripts/check-insights-freshness.mjs --refresh               # republish when stale; needs INSIGHTS_REFRESH_SECRET
 ```
 
-When a refresh cannot bring the report forward, look at the scheduled invocations of the `blowhorn-tells` Worker in the Cloudflare dashboard, then at the budget mode above.
+When a refresh cannot bring the report forward, look for the logged error (`wrangler tail`), then at the scheduled invocations of the `blowhorn-tells` Worker in the Cloudflare dashboard, then at the budget mode above.
 
 ### Shared results
 
