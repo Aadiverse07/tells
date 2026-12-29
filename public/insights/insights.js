@@ -3,7 +3,7 @@ import { escapeHtml } from "/utils.js";
 const $ = (selector) => document.querySelector(selector);
 const NOTE = "This is a sample of visitors, not the whole web.";
 const CARD_VARIANTS = ["card-dispatch", "card-stamp", "card-plain", "card-field", "card-paper"];
-const TABLE_TOGGLE_CARDS = new Set(["reasons", "verdicts", "pairs", "datacenter", "browsers", "countries"]);
+const TABLE_TOGGLE_CARDS = new Set(["reasons", "verdicts", "pairs", "datacenter", "browsers", "countries", "extensions"]);
 const params = new URLSearchParams(location.search);
 let windowDays = [7, 30, 90].includes(Number(params.get("window"))) ? Number(params.get("window")) : 30;
 let focusReason = null;
@@ -58,6 +58,14 @@ const renderers = {
     const max = Math.max(1, ...card.data.countries.map((c) => c.share));
     return `<ul class="tiles">${card.data.countries.map((c) => `<li style="--a:${(0.25 + 0.75 * c.share / max).toFixed(2)}"><strong>${escapeHtml(c.country)}</strong><span>${c.share}%</span></li>`).join("")}</ul>`;
   },
+  extensions(card) {
+    const names = new Map(card.data.products.map((p) => [p.id, p.name]));
+    const weeks = card.data.weeks.map((w) =>
+      `<tr><th scope="row"><span class="ext-date">${escapeHtml(w.week)}</span><span class="ext-n">${fmt(w.runs)} runs</span></th><td>${w.products.length ? w.products.map((p) => `<span class="ext-item">${escapeHtml(names.get(p.id) || p.id)} ${p.share}%</span>`).join("") : "None shown"}</td></tr>`).join("");
+    return `<div class="ext-ranked">${barTable(card.data.products.map((p) => barRow(p.name, p.share, p.runs)), ["Extension", "Of runs", "Runs"])}</div>` +
+      `<div class="ext-weeks"><table class="plain-table"><thead><tr><th scope="col">Week of</th><th scope="col">Found in runs with checks</th></tr></thead><tbody>${weeks}</tbody></table></div>` +
+      `<p class="hint">${escapeHtml(card.data.note)} An extension is listed from ${card.data.min_runs} runs in the window, and in a week from the same number in that week.</p>`;
+  },
   standouts(card) {
     return `<table class="plain-table"><thead><tr><th scope="col">Group</th><th scope="col" class="num">Runs</th><th scope="col" class="num">Flagged</th><th scope="col" class="num">Expected</th><th scope="col" class="num">Difference</th></tr></thead><tbody>${card.data.standouts.map((s) =>
       `<tr><th scope="row">${label(s.cohort)}</th><td class="num">${fmt(s.runs)}</td><td class="num">${fmt(s.flagged)} (${s.share}%)</td><td class="num">${s.expected}</td><td class="num ${s.excess > 0 ? "up" : "down"}">${s.excess > 0 ? "+" : ""}${s.excess}</td></tr>`).join("")}</tbody></table><p class="hint">Ranked by how far the flagged count sits from what the overall rate predicts.</p>`;
@@ -79,6 +87,7 @@ function cardHtml(card, index, cards) {
       <button class="button-secondary" type="button" data-copy="${card.id}">Copy quote</button>
       <a class="button-secondary" href="/insights/card/${card.id}.svg?window=${windowDays}" target="_blank" rel="noopener">Image</a>
       <a class="button-secondary" href="${escapeHtml(permalink)}" data-permalink="${card.id}">Link</a>
+      ${card.id === "extensions" ? `<button class="button-secondary" type="button" data-weeks="${card.id}" aria-pressed="false">By week</button>` : ""}
       ${TABLE_TOGGLE_CARDS.has(card.id) ? `<button class="button-secondary" type="button" data-plain="${card.id}" aria-pressed="false">View as table</button>` : ""}
       <span class="status" role="status" data-status="${card.id}"></span>
     </p>
@@ -164,6 +173,10 @@ document.addEventListener("click", async (event) => {
     } catch (_) {
       status.textContent = "Copy failed. Select the claim text instead.";
     }
+  } else if (t.dataset.weeks) {
+    const on = document.getElementById(`card-${t.dataset.weeks}`).classList.toggle("by-week");
+    t.setAttribute("aria-pressed", String(on));
+    t.textContent = on ? "Ranked" : "By week";
   } else if (t.dataset.plain) {
     const card = document.getElementById(`card-${t.dataset.plain}`);
     const on = card.classList.toggle("as-table");

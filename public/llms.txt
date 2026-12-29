@@ -40,6 +40,9 @@
   inconclusive rows, page markers and self-announced wallets (markers), and
   plain-language insights. Display only. A miss is
   inconclusive. Stored catalog rows omit probe hits.
+  Products from the probe and marker catalogs are counted in daily totals only
+  (never stored with a report); the Extensions found insight lists a product
+  from 5 runs in the window.
 - Open check catalog, catalog_version 1.1.1:
   https://github.com/blowhorn-ai/tells/blob/master/schemas/check-catalog.json
   (schema schemas/check-catalog.schema.json). Every check row and every
