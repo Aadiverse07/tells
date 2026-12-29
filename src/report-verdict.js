@@ -821,7 +821,7 @@ export function detectionMatrix(server, client) {
       { name: "Worker consistency", status: "checked", notes: "Cross-context browser consistency checks." },
       { name: "WebRTC network clues", status: "checked", notes: "Candidate and address consistency signals." },
       { name: "Latency", status: "checked", notes: "Browser-to-edge timing signals." },
-      { name: "Remote-control tells", status: "checked", notes: "Patched webdriver getters, replaced native functions, driver keys on document, script-generated or hidden-page input, zero-size windows, permission contradictions, Chrome infobars, and foreign full-viewport overlays, a browser agent's own page elements, and mouse presses with a twist or zero pressure that only a controller sends." },
+      { name: "Remote-control tells", status: "checked", notes: "Patched webdriver getters, replaced native functions, driver keys on document, script-generated or hidden-page input, zero-size windows, permission contradictions, Chrome infobars, and foreign full-viewport overlays, a browser agent's page traces, and mouse presses with a twist or zero pressure that only a controller sends." },
       { name: "Behavioural classification", status: "checked", notes: "Pointer, key, scroll, focus, and timing activity." },
       { name: "Interaction", status: "checked", notes: "Start, type-in and Submit: click order and geometry, press length, key rhythm and dwell, focus and blur, tab visibility, and whether the value arrived as typed keys." }
     );
