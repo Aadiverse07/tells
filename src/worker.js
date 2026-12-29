@@ -27,6 +27,7 @@ import {
   withValidInteraction
 } from "./report-verdict.js";
 import { identifyAgent } from "./agent-identity.js";
+import { recognizeAgent } from "./agent-recognition.js";
 import { withDnsResolverCheck } from "./dns-resolver.js";
 
 function agentField(client, server) {
@@ -122,6 +123,8 @@ export default {
         const body = await scorePostedReadings(request, env, rawClient);
         // Collection is on until the visitor sets the opt-out. A run that opted out is not collected or kept.
         if (!collectionOptedOut(request) && JSON.stringify(rawClient).length <= BUDGET.maxReportBytes) {
+          const recognition = await recognizeAgent(env, body, request.headers.get(RUN_HEADER));
+          if (recognition) body.recognition = recognition;
           const stored = persistReport(env, body, request.headers.get(RUN_HEADER));
           if (typeof ctx?.waitUntil === "function") ctx.waitUntil(stored);
         }

@@ -103,7 +103,9 @@ export function redactReport(report, runId, now = new Date()) {
     asn_class: asnClass(server),
     interaction_completed: report?.client?.interaction?.task?.completed === true ? 1 : 0,
     // Built by the Worker from fixed names, plus bounded claims. The one place an extension is named on a row.
-    agent: storedAgent(report?.agent)
+    agent: storedAgent(report?.agent),
+    // Only a flagged agent has one (src/agent-recognition.js).
+    agent_code: report?.recognition?.code ?? null
   };
 }
 
@@ -115,7 +117,7 @@ function storedAgent(agent) {
 }
 
 // What a later reading of the same run may change. The time it arrived, and so its retention, stays.
-const REREAD = ["score", "classification", "risk", "reasons", "detections", "interaction_completed", "agent"];
+const REREAD = ["score", "classification", "risk", "reasons", "detections", "interaction_completed", "agent", "agent_code"];
 
 // The page runs again under the same run id when a trace shows up after the verdict. The visit keeps one row,
 // so it is counted once (the insert is ignored, and every counter hangs off it) and forgotten in one request.
@@ -136,7 +138,7 @@ function rereadStatements(env, period, row) {
 const COLUMNS = [
   "run_id", "received_at", "received_day", "expires_at", "schema_version", "catalog_version", "score",
   "classification", "risk", "reasons", "detections", "ua_family", "os_family", "country", "asn_class",
-  "interaction_completed", "agent"
+  "interaction_completed", "agent", "agent_code"
 ];
 
 function dayOf(now) {

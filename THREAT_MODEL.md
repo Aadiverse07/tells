@@ -21,7 +21,7 @@ place against it, and what the figures should and should not be read as.
 
 - **Server re-derivation.** Scores that the server can check are recomputed server-side; the posted
   verdict is never taken at face value where the evidence exists to check it.
-- **Redaction.** Stored reports carry no IP address, headers, fingerprint values or page address.
+- **Redaction.** Stored reports carry no IP address, headers, fingerprint values or page address. The one exception is a visit flagged as an agent, whose row holds a one-way code made from browser traits (`src/agent-recognition.js`). A client can change its traits to get a new code, so it is not a rate-limit identity.
   That is a privacy decision and it also means there is no per-source identity to rate-limit on.
 - **Volume cap (#123).** Aggregates are built per day. One day counts at most a fixed multiple of a
   typical day (`BURST_MULTIPLE` times the typical daily count, never less than `DAY_FLOOR` runs, in

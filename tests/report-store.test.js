@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { gunzipSync } from "node:zlib";
 import worker from "../src/worker.js";
 import { persistReport, forgetReport, currentMode } from "../src/report-catalog.js";
+import { recognizeAgent } from "../src/agent-recognition.js";
 import { BUDGET, computeMode, keepRaw, retentionDays } from "../src/report-budget.js";
 import { aggregateRow, collectionStats, compactReports, pruneReports } from "../src/report-store.js";
 import { createWorkerEnv } from "./worker-env.js";
@@ -81,6 +82,41 @@ describe("ingest", () => {
     expect(d1.db.prepare("SELECT SUM(accepted) n FROM ledger").get().n).toBe(1);
     await forgetReport(env, uuid(1), T1);
     expect(d1.db.prepare("SELECT COUNT(*) n FROM reports").get().n).toBe(0);
+  });
+
+  it("recognizes a flagged agent on a later visit, and nobody else", async () => {
+    const { env, d1 } = setup();
+    const visit = (reasons) => report({
+      verdict: { score: 20, classification: "likely_bot", risk: "high", reasons },
+      client: { browser: { platform: "Linux x86_64" }, fingerprints: { canvas: { hash: "aa" } } }
+    });
+    const trapped = visit([{ id: "honeypot_triggered", severity: "high", points: 35 }]);
+    const first = await recognizeAgent(env, trapped, uuid(1), T0);
+    expect(first).toMatchObject({ earlier_visits: 0, first_seen: null });
+    await persistReport(env, { ...trapped, recognition: first }, uuid(1), T0);
+    // The same run read again is not an earlier visit.
+    expect(await recognizeAgent(env, trapped, uuid(1), T0)).toMatchObject({ earlier_visits: 0 });
+    expect(await recognizeAgent(env, trapped, uuid(2), T1)).toEqual({ code: first.code, earlier_visits: 1, first_seen: T0.toISOString() });
+    expect(await recognizeAgent(env, visit([]), uuid(3), T1)).toBeNull();
+    await persistReport(env, visit([]), uuid(3), T1);
+    expect(d1.db.prepare("SELECT COUNT(*) n FROM reports WHERE agent_code IS NOT NULL").get().n).toBe(1);
+    await forgetReport(env, uuid(1), T1);
+    expect(await recognizeAgent(env, trapped, uuid(2), T1)).toMatchObject({ earlier_visits: 0 });
+  });
+
+  it("answers a flagged run with its code, and not when collection is off", async () => {
+    const { env, d1 } = setup();
+    const post = (headers) => worker.fetch(new Request("https://tells.blowhorn.ai/api/report", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "User-Agent": chrome, ...headers },
+      body: JSON.stringify({ tells: { honeypot: 1 }, fingerprints: { canvas: { hash: "aa" } } })
+    }), env);
+    const off = await (await post({ "X-Tells-Run": uuid(1), "X-Tells-Collect": "off" })).json();
+    expect(off.recognition).toBeUndefined();
+    const on = await (await post({ "X-Tells-Run": uuid(2) })).json();
+    expect(on.recognition.code).toMatch(/^[0-9a-f]{32}$/);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(d1.db.prepare("SELECT agent_code FROM reports WHERE run_id = ?").get(uuid(2)).agent_code).toBe(on.recognition.code);
   });
 
   it("writes nothing when the kill switch is set or the ledger is unreadable", async () => {
