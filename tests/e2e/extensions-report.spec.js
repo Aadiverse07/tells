@@ -22,7 +22,7 @@ test("the extensions report is linked from insights and lists each catalog produ
 
 for (const [name, extensions, headline] of [
   ["a build without the block", undefined, "The figures are not ready yet"],
-  ["no counted runs", { ...EXT, runs_with_checks: 0, since: null }, "No runs with extension checks counted yet"],
+  ["no counted runs", { ...EXT, runs_with_checks: 0, since: null }, "No runs with extension checks in the last 30 days"],
   ["runs but no product over the minimum", EXT, "Too early to rank: 40 runs counted"],
   ["ranked products", RANKED, "Grammarly was found in 25% of runs with extension checks"]
 ]) {

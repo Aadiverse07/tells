@@ -57,10 +57,10 @@ function renderFound(data) {
   if (!data) return show("The figures did not load", "<p>Reload the page to try again.</p>");
   const ext = data.extensions;
   // A report built before this page shipped has no extension block; the next rebuild adds it.
-  if (!ext) return show("The figures are not ready yet", "<p>They appear after the next rebuild, within six hours.</p>");
+  if (!ext) return show("The figures are not ready yet", "<p>They appear after the next rebuild, within a day.</p>");
   const runs = ext.runs_with_checks;
-  if (!runs) return show("No runs with extension checks counted yet", "<p>Counting is new. Run the test to add one.</p>");
-  const claim = `n = ${count(runs, "run")} with extension checks, last ${windowDays} days, counted since ${ext.since}, as of ${data.as_of}. ${NOTE}`;
+  if (!runs) return show(`No runs with extension checks in the last ${windowDays} days`, "<p>Run the test to add one.</p>");
+  const claim = `n = ${count(runs, "run")} with extension checks, last ${windowDays} days, first counted run in this window ${ext.since}, as of ${data.as_of}. ${NOTE}`;
   if (!ext.products.length) {
     return show(`Too early to rank: ${count(runs, "run")} counted`,
       `<p>An extension is listed once ${ext.min_runs} runs in this window have found it. None has yet.</p>`, claim);
@@ -99,7 +99,7 @@ document.addEventListener("click", async (event) => {
   }
   const id = button.dataset.copy || button.dataset.share;
   if (!id) return;
-  const score = "On Blowhorn Tells, having a password manager, translator or content blocker does not move your browser toward a bot verdict.";
+  const score = "On Blowhorn Tells, being found with a password manager, translator or content blocker does not add to your score.";
   const quote = id === "score" ? score : quotes[id];
   const text = `${quote} ${location.origin}/insights/extensions/?window=${windowDays}#${id}`;
   if (button.dataset.share && navigator.share) {
