@@ -266,3 +266,13 @@ describe("check catalog", () => {
     }
   });
 });
+
+describe("catalog version in the docs", () => {
+  it.each([
+    ["README.md", /`catalog_version` is \*\*(\d+\.\d+\.\d+)\*\*/],
+    ["public/agents/index.html", /catalog version (\d+\.\d+\.\d+)/]
+  ])("%s names the current catalog_version", (file, pattern) => {
+    const text = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+    expect(text.match(pattern)?.[1]).toBe(catalog.catalog_version);
+  });
+});
