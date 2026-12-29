@@ -54,6 +54,7 @@
           "type": "null"
         },
         "windows": {
+          "description": "Windows 7, 30 and 90, each exactly once.",
           "allOf": [
             {
               "$ref": "#/$defs/windows"
@@ -62,6 +63,30 @@
               "type": "array",
               "minItems": 3,
               "maxItems": 3
+            },
+            {
+              "type": "array",
+              "contains": {
+                "type": "object",
+                "required": ["window"],
+                "properties": { "window": { "const": 7 } }
+              }
+            },
+            {
+              "type": "array",
+              "contains": {
+                "type": "object",
+                "required": ["window"],
+                "properties": { "window": { "const": 30 } }
+              }
+            },
+            {
+              "type": "array",
+              "contains": {
+                "type": "object",
+                "required": ["window"],
+                "properties": { "window": { "const": 90 } }
+              }
             }
           ]
         }

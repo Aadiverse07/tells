@@ -1,8 +1,12 @@
 #!/usr/bin/env node
 // Reads the insights report a deployed Tells serves and fails when any window's report is older than allowed.
+// The read is a normal GET, the same request the page makes, so the check sees what a visitor would receive.
 // The Worker rebuilds the report from its own scheduled job. With --refresh, a stale report is republished
-// through POST /api/insights/refresh and checked again. .github/workflows/insights-freshness.yml runs that
-// path twice a day. Without --refresh the command only reads, which is what `pnpm check:insights` does.
+// through POST /api/insights/refresh and checked again. A first read that is only transport or HTTP errors
+// is tried once more before that POST. A 429 waits for Retry-After (at most 60 seconds) and the POST is
+// tried once more. .github/workflows/insights-freshness.yml runs that path twice a day, at 09:41 and 21:41 UTC.
+// The later run is the fallback for a dropped morning run. Without --refresh the command only reads, which
+// is what `pnpm check:insights` does.
 
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -12,8 +16,12 @@ import { validateInsightsRefreshResponse } from "../public/generated/validate-in
 
 const DEFAULT_ORIGIN = "https://tells.blowhorn.ai";
 const DEFAULT_MAX_AGE_HOURS = 24;
-const FETCH_TIMEOUT_MS = 30000;
-// Immediate read, then two waits, so a cache purge can propagate before the run decides the report is still stale.
+export const FETCH_TIMEOUT_MS = 30000;
+export const REFRESH_TIMEOUT_MS = 120000;
+// One short wait when the first read is only transport or HTTP errors, before the refresh is called.
+export const UNREADABLE_REREAD_DELAY_MS = 2000;
+const RETRY_AFTER_CAP_SECONDS = 60;
+// Immediate read, then two waits, so a published snapshot can be fetched before the run decides it is still stale.
 export const RECHECK_DELAYS_MS = [0, 5000, 20000];
 
 const HELP = `Check that the Tells insights report is being rebuilt.
@@ -25,6 +33,8 @@ as_of day instead.
 
 With --refresh, a stale report is republished: the command POSTs /api/insights/refresh with
 INSIGHTS_REFRESH_SECRET (a bearer token, taken from the environment, never from a flag) and checks again.
+If the first read cannot be reached, it reads once more before that POST and succeeds when the second read
+is fresh. A rate-limited POST waits for Retry-After, at most 60 seconds, and is tried once more.
 It exits 0 only when the live report is fresh afterwards.
 
 Usage: node scripts/check-insights-freshness.mjs [--origin <url>] [--max-age-hours <hours>] [--refresh]
@@ -99,48 +109,69 @@ export async function checkFreshness({ origin, maxAgeHours, now = new Date(), fe
     const url = `${origin}/api/insights?window=${days}`;
     let result;
     try {
-      const response = await fetchImpl(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), cache: "no-store", headers: { "Cache-Control": "no-cache" } });
+      const response = await fetchImpl(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
       result = response.ok
         ? assessInsights(await response.json(), now, maxAgeHours)
-        : { ok: false, detail: `${url} answered HTTP ${response.status}` };
+        : { ok: false, unreadable: true, detail: `${url} answered HTTP ${response.status}` };
     } catch (error) {
       // fetch reports every network failure as "fetch failed"; the reason is on the cause.
       const reason = [error?.message || String(error), error?.cause?.code || error?.cause?.message].filter(Boolean).join(": ");
-      result = { ok: false, detail: `${url} could not be read: ${reason}` };
+      result = { ok: false, unreadable: true, detail: `${url} could not be read: ${reason}` };
     }
     results.push({ window: days, ...result });
   }
   return results;
 }
 
+const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 function failureReason(error) {
   return [error?.message || String(error), error?.cause?.code || error?.cause?.message].filter(Boolean).join(": ");
 }
 
+function retryAfterMs(response) {
+  const raw = response.headers?.get?.("retry-after");
+  if (raw === null || raw === undefined || String(raw).trim() === "") return RETRY_AFTER_CAP_SECONDS * 1000;
+  const seconds = Number(raw);
+  if (!Number.isFinite(seconds) || seconds < 0) return RETRY_AFTER_CAP_SECONDS * 1000;
+  return Math.min(RETRY_AFTER_CAP_SECONDS, seconds) * 1000;
+}
+
 // POSTs the refresh endpoint and checks the body against the response schema. The secret is sent only as a
-// bearer token. The detail line names the outcome and never the token.
-export async function requestInsightsRefresh({ origin, secret, fetchImpl = fetch }) {
+// bearer token. The detail line names the outcome and never the token. A 429 waits for Retry-After, capped
+// at 60 seconds (60 when the header is missing), and the POST is tried once more.
+export async function requestInsightsRefresh({ origin, secret, fetchImpl = fetch, sleep = defaultSleep }) {
   const requestBody = {};
   if (!validateInsightsRefreshRequest(requestBody)) {
     return { ok: false, detail: "the refresh request does not match its schema" };
   }
   const url = `${origin}/api/insights/refresh`;
-  let response;
-  try {
-    response = await fetchImpl(url, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${secret}`,
-        "content-type": "application/json"
-      },
-      body: "{}",
-      redirect: "manual",
-      cache: "no-store",
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
-    });
-  } catch (error) {
-    return { ok: false, detail: `${url} could not be called: ${failureReason(error)}` };
+  const call = async () => {
+    try {
+      return {
+        response: await fetchImpl(url, {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${secret}`,
+            "content-type": "application/json"
+          },
+          body: "{}",
+          redirect: "manual",
+          cache: "no-store",
+          signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS)
+        })
+      };
+    } catch (error) {
+      return { error };
+    }
+  };
+  let attempt = await call();
+  if (attempt.response?.status === 429) {
+    await sleep(retryAfterMs(attempt.response));
+    attempt = await call();
   }
+  if (attempt.error) return { ok: false, detail: `${url} could not be called: ${failureReason(attempt.error)}` };
+  const response = attempt.response;
   if (response.status >= 300 && response.status < 400) {
     return { ok: false, detail: `${url} answered HTTP ${response.status}` };
   }
@@ -164,8 +195,6 @@ export async function requestInsightsRefresh({ origin, secret, fetchImpl = fetch
   return { ok: true, detail: built ? `rebuilt ${built}` : "rebuilt", payload };
 }
 
-const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
 // Checks, and when the report is stale asks the Worker to rebuild it, then checks again. Succeeds only when
 // the live report is fresh. A missing secret fails before any refresh call.
 export async function ensureInsightsFresh({
@@ -178,15 +207,25 @@ export async function ensureInsightsFresh({
   delays = RECHECK_DELAYS_MS
 }) {
   const read = () => checkFreshness({ origin, maxAgeHours, now, fetchImpl });
-  const first = await read();
+  let first = await read();
   if (first.every((result) => result.ok)) {
     return { ok: true, refreshed: false, first, results: first };
+  }
+  // A blip that makes every window unreadable is not yet a reason to rebuild. Read once more, and
+  // succeed when that read is fresh. A stale or still-unreadable answer continues to the refresh.
+  if (first.every((result) => result.unreadable === true)) {
+    await sleep(UNREADABLE_REREAD_DELAY_MS);
+    const reread = await read();
+    if (reread.every((result) => result.ok)) {
+      return { ok: true, refreshed: false, first: reread, results: reread };
+    }
+    first = reread;
   }
   const token = typeof secret === "string" ? secret.trim() : "";
   if (token.length === 0) {
     return { ok: false, refreshed: false, reason: "missing-secret", first, results: first };
   }
-  const refresh = await requestInsightsRefresh({ origin, secret: token, fetchImpl });
+  const refresh = await requestInsightsRefresh({ origin, secret: token, fetchImpl, sleep });
   // The refresh answer can fail after the rebuild was stored (a timeout, a lost response), so the live report
   // is read again either way, and a fresh report succeeds.
   let results = first;

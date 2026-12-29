@@ -1,8 +1,9 @@
 import { HttpError, json, readJsonBody } from "./http.js";
 import { WINDOWS } from "./insights.js";
 import { purgeInsightsCache } from "./insights-cache.js";
-import { refreshInsights } from "./insights-store.js";
-import { readBudgetState } from "./report-store.js";
+import { insightsRebuildDue, refreshInsights } from "./insights-store.js";
+import { compactReports, pruneReports, readBudgetState } from "./report-store.js";
+import { pruneShares } from "./share.js";
 import { validateInsightsRefreshRequest } from "../public/generated/validate-insights-refresh-request.js";
 import { validateInsightsRefreshResponse } from "../public/generated/validate-insights-refresh-response.js";
 
@@ -10,8 +11,9 @@ const NO_STORE = { "Cache-Control": "no-store" };
 const SCHEMA_FAILURE = { ok: false, error: "Insights refresh response failed its schema" };
 
 // Hashes both strings, then compares the digests, so a length or prefix mismatch cannot return early
-// and the compare is fixed at 32 bytes. Workers provide crypto.subtle.timingSafeEqual. Node's Web Crypto
-// does not, so the tests and any runtime without it walk every byte of the two digests.
+// and the compare is fixed at 32 bytes. Workers provide crypto.subtle.timingSafeEqual. It has to be
+// called as a method: detaching it throws Illegal invocation. Node's Web Crypto does not provide it,
+// so the tests and any runtime without it walk every byte of the two digests.
 export async function secretsEqual(left, right) {
   const encoder = new TextEncoder();
   const [leftDigest, rightDigest] = await Promise.all([
@@ -22,8 +24,7 @@ export async function secretsEqual(left, right) {
 }
 
 function digestEqual(left, right) {
-  const timingSafeEqual = crypto.subtle.timingSafeEqual;
-  if (typeof timingSafeEqual === "function") return timingSafeEqual(left, right) === true;
+  if (typeof crypto.subtle.timingSafeEqual === "function") return crypto.subtle.timingSafeEqual(left, right) === true;
   if (left.length !== right.length) return false;
   let diff = 0;
   for (let i = 0; i < left.length; i++) diff |= left[i] ^ right[i];
@@ -47,6 +48,28 @@ export function insightsRefreshResponse(body, status, headers = {}) {
   if (validateInsightsRefreshResponse(body)) return json(body, status, { ...NO_STORE, ...headers });
   console.error(SCHEMA_FAILURE.error, validateInsightsRefreshResponse.errors);
   return json(SCHEMA_FAILURE, 500, NO_STORE);
+}
+
+const COMPACTION_BEHIND = "Insights compaction is still behind, so the report was not rebuilt";
+
+// Prune and compact only when a rebuild is due. A failed compaction is rethrown after pruning, and the
+// caller does not publish: the next attempt continues from the rows this one committed.
+async function compactBeforeRebuild(env, now) {
+  await pruneShares(env, now);
+  let compacted = null;
+  let compactionError = null;
+  try {
+    compacted = await compactReports(env, now);
+  } catch (error) {
+    compactionError = error;
+  }
+  await pruneReports(env, now);
+  if (compactionError) throw compactionError;
+  return compacted;
+}
+
+async function budgetOffResponse(env) {
+  return insightsRefreshResponse({ ok: false, rebuilt: false, skipped: "budget-off", windows: await readWindowBuiltAts(env) }, 503);
 }
 
 async function readWindowBuiltAts(env) {
@@ -82,11 +105,19 @@ async function performInsightsRefresh(request, env, cache, now) {
   if (budget.skipped === "no-db") {
     return insightsRefreshResponse({ ok: false, rebuilt: false, skipped: "no-db", windows: [] }, 503);
   }
-  if (budget.skipped || budget.mode === "off") {
-    return insightsRefreshResponse({ ok: false, rebuilt: false, skipped: "budget-off", windows: await readWindowBuiltAts(env) }, 503);
+  if (budget.skipped || budget.mode === "off") return budgetOffResponse(env);
+  // Same six-hour guard as refreshInsights. Inside it, do not compact: the expensive scan is not due.
+  // Outside it, include waiting reports and catch up retention before publishing. Compaction is capped
+  // at eight batches; rows left from before this hour mean the snapshot would claim a freshness the
+  // aggregates do not have, so publish nothing and let the next attempt continue.
+  if ((await insightsRebuildDue(env, now)).due) {
+    const compacted = await compactBeforeRebuild(env, now);
+    if (compacted?.skipped === "no-db") {
+      return insightsRefreshResponse({ ok: false, rebuilt: false, skipped: "no-db", windows: [] }, 503);
+    }
+    if (compacted?.skipped || compacted?.mode === "off") return budgetOffResponse(env);
+    if (compacted?.pending) return insightsRefreshResponse({ ok: false, error: COMPACTION_BEHIND }, 503);
   }
-  // No force: a report older than a day is past the six-hour guard, and the guard caps how often the
-  // expensive aggregates scan can run however often the endpoint is called.
   const result = await refreshInsights(env, now);
   if (result?.skipped) {
     // Built inside the six-hour window: nothing to write, but purge anyway so a cached older copy is dropped.

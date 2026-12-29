@@ -1,11 +1,12 @@
 # The insights report at /insights/ is rebuilt by the Worker's scheduled job. This workflow reads the live
-# report twice a day. When a window is stale, never built, or unreadable, it asks the Worker to rebuild and
-# republish, then reads again. The run succeeds only when the live report is fresh. A failed run mails
+# report twice a day with a normal GET, the same request the page makes. When a window is stale, never
+# built, or still unreadable after one re-read, it asks the Worker to rebuild and republish, then reads
+# again. The run succeeds only when the live report is fresh. A failed run mails
 # tells@blowhorn.ai only if the report is still over 24 hours old or cannot be read.
 #
 # A scheduled run that GitHub never starts does not count as a failure, so the mail step does not run.
-# The later cron covers one dropped run. If both runs are dropped, or GitHub disables schedules after 60
-# days without activity, nothing here runs and no mail is sent.
+# The later cron, 21:41 UTC, is the fallback for a dropped morning run. If both runs are dropped, or GitHub
+# disables schedules after 60 days without activity, nothing here runs and no mail is sent.
 
 name: Insights report freshness
 
@@ -13,8 +14,8 @@ on:
   schedule:
     # Off the hour, when scheduled runs start late or are dropped under load.
     - cron: '41 9 * * *'
-    # Later the same day. If the morning run never started, this one still refreshes a stale report
-    # and mails only if it fails while the data is stale.
+    # Fallback for a dropped morning run. If the morning run never started, this one still refreshes a
+    # stale report and mails only if it fails while the data is stale.
     - cron: '41 21 * * *'
   workflow_dispatch:
 

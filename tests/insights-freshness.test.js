@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import worker from "../src/worker.js";
 import { refreshInsights } from "../src/insights-store.js";
-import { assessInsights, checkFreshness, ensureInsightsFresh, parseFreshnessArgs, requestInsightsRefresh } from "../scripts/check-insights-freshness.mjs";
+import { FETCH_TIMEOUT_MS, REFRESH_TIMEOUT_MS, UNREADABLE_REREAD_DELAY_MS, assessInsights, checkFreshness, ensureInsightsFresh, parseFreshnessArgs, requestInsightsRefresh } from "../scripts/check-insights-freshness.mjs";
 import { createWorkerEnv } from "./worker-env.js";
 import { createD1, createR2 } from "./d1-sqlite.js";
 
@@ -113,13 +113,16 @@ function insightsResponse(body, status = 200) {
 describe("refreshing a stale report", () => {
   it("does nothing when every window is already fresh", async () => {
     const calls = [];
+    const gets = [];
     const fetchImpl = async (url, init = {}) => {
       calls.push(init.method || "GET");
+      if ((init.method || "GET") === "GET") gets.push(init);
       return insightsResponse({ enabled: true, built_at: builtAt(1) });
     };
     const outcome = await ensureInsightsFresh({ origin: "https://t.example", maxAgeHours: 24, fetchImpl, secret: "test-refresh-secret" });
     expect(outcome).toMatchObject({ ok: true, refreshed: false });
     expect(calls).toEqual(["GET", "GET", "GET"]);
+    expect(gets.every((init) => init.headers == null && init.cache == null)).toBe(true);
   });
 
   it("rebuilds when stale, then succeeds once the live report is fresh", async () => {
@@ -300,6 +303,201 @@ describe("refreshing a stale report", () => {
     expect(outcome.refreshed).toBe(true);
     const stored = (await env.REPORTS.prepare("SELECT built_at FROM insights_snapshot WHERE window = 30").first()).built_at;
     expect(Date.now() - new Date(stored).getTime()).toBeLessThan(60_000);
+  });
+
+  it("re-reads once when every window is unreadable and skips refresh when that read is fresh", async () => {
+    for (const failure of [
+      async () => { throw new Error("getaddrinfo ENOTFOUND"); },
+      async () => new Response("no", { status: 503 })
+    ]) {
+      let reads = 0;
+      const methods = [];
+      const sleeps = [];
+      const fetchImpl = async (url, init = {}) => {
+        methods.push(init.method || "GET");
+        reads += 1;
+        if (reads <= 3) return failure();
+        return insightsResponse({ enabled: true, built_at: builtAt(1) });
+      };
+      const outcome = await ensureInsightsFresh({
+        origin: "https://t.example",
+        maxAgeHours: 24,
+        fetchImpl,
+        secret: "test-refresh-secret",
+        sleep: async (ms) => { sleeps.push(ms); }
+      });
+      expect(outcome).toMatchObject({ ok: true, refreshed: false });
+      expect(sleeps).toEqual([UNREADABLE_REREAD_DELAY_MS]);
+      expect(methods).toEqual(["GET", "GET", "GET", "GET", "GET", "GET"]);
+    }
+  });
+
+  it("refreshes when the re-read is still unreadable", async () => {
+    const methods = [];
+    const sleeps = [];
+    const stamp = new Date().toISOString();
+    let posts = 0;
+    const fetchImpl = async (url, init = {}) => {
+      methods.push(init.method || "GET");
+      if ((init.method || "GET") === "POST") {
+        posts += 1;
+        return insightsResponse({
+          ok: true,
+          rebuilt: true,
+          skipped: null,
+          windows: [7, 30, 90].map((window) => ({ window, built_at: stamp }))
+        });
+      }
+      if (posts === 0) return new Response("no", { status: 503 });
+      return insightsResponse({ enabled: true, built_at: stamp });
+    };
+    const outcome = await ensureInsightsFresh({
+      origin: "https://t.example",
+      maxAgeHours: 24,
+      fetchImpl,
+      secret: "test-refresh-secret",
+      sleep: async (ms) => { sleeps.push(ms); },
+      delays: [0]
+    });
+    expect(outcome.ok).toBe(true);
+    expect(posts).toBe(1);
+    expect(sleeps).toEqual([UNREADABLE_REREAD_DELAY_MS]);
+    expect(methods.filter((method) => method === "GET").length).toBe(9);
+  });
+
+  it("does not re-read before refresh when a window was readable but stale", async () => {
+    const sleeps = [];
+    let posts = 0;
+    const stamp = new Date().toISOString();
+    const fetchImpl = async (url, init = {}) => {
+      if ((init.method || "GET") === "POST") {
+        posts += 1;
+        return insightsResponse({
+          ok: true,
+          rebuilt: true,
+          skipped: null,
+          windows: [7, 30, 90].map((window) => ({ window, built_at: stamp }))
+        });
+      }
+      const days = new URL(url).searchParams.get("window");
+      if (posts === 0 && days !== "7") return new Response("no", { status: 503 });
+      return insightsResponse({ enabled: true, built_at: posts ? stamp : builtAt(30) });
+    };
+    const outcome = await ensureInsightsFresh({
+      origin: "https://t.example",
+      maxAgeHours: 24,
+      fetchImpl,
+      secret: "test-refresh-secret",
+      sleep: async (ms) => { sleeps.push(ms); },
+      delays: [0]
+    });
+    expect(outcome.ok).toBe(true);
+    expect(posts).toBe(1);
+    expect(sleeps).toEqual([]);
+  });
+
+  it("waits for Retry-After, capped at 60 seconds, and retries a rate-limited refresh once", async () => {
+    const cases = [
+      { header: "2", wait: 2000 },
+      { header: "120", wait: 60000 },
+      { header: null, wait: 60000 }
+    ];
+    for (const { header, wait } of cases) {
+      let posts = 0;
+      const sleeps = [];
+      const stamp = new Date().toISOString();
+      const fetchImpl = async (url, init = {}) => {
+        if ((init.method || "GET") === "POST") {
+          posts += 1;
+          if (posts === 1) {
+            const headers = { "content-type": "application/json" };
+            if (header !== null) headers["retry-after"] = header;
+            return new Response(JSON.stringify({ ok: false, error: "Rate limit exceeded. Please retry shortly." }), { status: 429, headers });
+          }
+          return insightsResponse({
+            ok: true,
+            rebuilt: true,
+            skipped: null,
+            windows: [7, 30, 90].map((window) => ({ window, built_at: stamp }))
+          });
+        }
+        return insightsResponse({ enabled: true, built_at: posts > 1 ? stamp : builtAt(30) });
+      };
+      const outcome = await ensureInsightsFresh({
+        origin: "https://t.example",
+        maxAgeHours: 24,
+        fetchImpl,
+        secret: "test-refresh-secret",
+        sleep: async (ms) => { sleeps.push(ms); },
+        delays: [0]
+      });
+      expect(outcome.ok).toBe(true);
+      expect(posts).toBe(2);
+      expect(sleeps).toEqual([wait]);
+    }
+  });
+
+  it("retries a rate limit only once and still rechecks after the refresh fails", async () => {
+    let posts = 0;
+    const sleeps = [];
+    const fetchImpl = async (url, init = {}) => {
+      if ((init.method || "GET") === "POST") {
+        posts += 1;
+        return new Response(JSON.stringify({ ok: false, error: "Rate limit exceeded. Please retry shortly." }), {
+          status: 429,
+          headers: { "content-type": "application/json", "retry-after": "90" }
+        });
+      }
+      return insightsResponse({ enabled: true, built_at: builtAt(30) });
+    };
+    const outcome = await ensureInsightsFresh({
+      origin: "https://t.example",
+      maxAgeHours: 24,
+      fetchImpl,
+      secret: "test-refresh-secret",
+      sleep: async (ms) => { sleeps.push(ms); },
+      delays: [0, 15]
+    });
+    expect(outcome).toMatchObject({ ok: false, reason: "refresh-failed" });
+    expect(posts).toBe(2);
+    expect(sleeps).toEqual([60000, 15]);
+  });
+
+  it("gives the refresh POST two minutes and keeps the read at 30 seconds", async () => {
+    const seen = [];
+    const original = AbortSignal.timeout;
+    AbortSignal.timeout = (ms) => {
+      seen.push(ms);
+      return original.call(AbortSignal, ms);
+    };
+    try {
+      const stamp = new Date().toISOString();
+      await ensureInsightsFresh({
+        origin: "https://t.example",
+        maxAgeHours: 24,
+        fetchImpl: async (url, init = {}) => {
+          if ((init.method || "GET") === "POST") {
+            return insightsResponse({
+              ok: true,
+              rebuilt: true,
+              skipped: null,
+              windows: [7, 30, 90].map((window) => ({ window, built_at: stamp }))
+            });
+          }
+          return insightsResponse({ enabled: true, built_at: builtAt(30) });
+        },
+        secret: "test-refresh-secret",
+        sleep: async () => {},
+        delays: [0]
+      });
+    } finally {
+      AbortSignal.timeout = original;
+    }
+    expect(seen.filter((ms) => ms === FETCH_TIMEOUT_MS).length).toBeGreaterThan(0);
+    expect(seen).toContain(REFRESH_TIMEOUT_MS);
+    expect(seen.filter((ms) => ms === REFRESH_TIMEOUT_MS)).toEqual([120000]);
+    expect(REFRESH_TIMEOUT_MS).toBe(120000);
+    expect(FETCH_TIMEOUT_MS).toBe(30000);
   });
 
   it("rejects a refresh body that is not the schema before trusting it", async () => {
