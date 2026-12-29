@@ -21,9 +21,10 @@ let latestRun = 0;
 // Resolves true when the server returned a verdict, false when the run failed, and null when a newer run
 // started before this one finished. Only the newest run touches the page, so an older, slower run cannot
 // overwrite its verdict or re-enable the Run button while it is still running.
-export async function runChecks(state) {
+// An automatic re-run keeps the run id: it is the same visit read again, so it is stored and counted once.
+export async function runChecks(state, { sameRun = false } = {}) {
   const run = ++latestRun;
-  newRunId();
+  if (!sameRun) newRunId();
   const isLatest = () => run === latestRun;
   const runBtn = $("#runBtn");
   runBtn.disabled = true;

@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Catalog version 1.2.0 of the Blowhorn Tells check catalog: the checks and scored reasons already shipping, and the releases they belong to.">
+  <meta name="description" content="Catalog version 1.3.0 of the Blowhorn Tells check catalog: the checks and scored reasons already shipping, and the releases they belong to.">
   <meta name="theme-color" content="#1E2117" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
   <title>Check catalog changelog | Blowhorn Tells</title>
@@ -49,6 +49,15 @@
       <a href="https://github.com/blowhorn-ai/tells/blob/master/schemas/check-catalog.json"><code>schemas/check-catalog.json</code></a>
       (schema <code>schemas/check-catalog.schema.json</code>). <code>catalog_version</code> is the
       version of that file. It records the checks that already ship. It does not add any.</p>
+
+    <section class="panel card card-plain">
+      <h2>1.3.0</h2>
+      <p>Remote-control tells adds one decisive finding, <code>honeypot_triggered</code>: a click on a
+        button that is off screen, out of the tab order and hidden from screen readers. The test page
+        also invites agents to check in, and runs the inspection again on its own when a decisive
+        trace appears after a verdict. The report now names the agent it observed (<code>agent</code>),
+        apart from what a visitor claims about itself. Neither changes the score.</p>
+    </section>
 
     <section class="panel card card-plain">
       <h2>1.2.0</h2>

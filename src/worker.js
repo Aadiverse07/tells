@@ -26,7 +26,13 @@ import {
   withDerivedFingerprintStability,
   withValidInteraction
 } from "./report-verdict.js";
+import { identifyAgent } from "./agent-identity.js";
 import { withDnsResolverCheck } from "./dns-resolver.js";
+
+function agentField(client, server) {
+  const agent = identifyAgent(client, server);
+  return agent ? { agent } : {};
+}
 
 // Scores the readings a page posted. /api/report and /api/share run the same derivation, so a shared result is
 // scored by the Worker and never taken from what the browser claims.
@@ -48,6 +54,7 @@ async function scorePostedReadings(request, env, rawClient) {
     ok: true,
     receivedAt: new Date().toISOString(),
     verdict,
+    ...agentField(scored, server),
     server,
     client,
     detections

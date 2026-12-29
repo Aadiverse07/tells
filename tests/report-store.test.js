@@ -69,6 +69,20 @@ describe("ingest", () => {
     expect(d1.db.prepare("SELECT SUM(accepted) n FROM ledger").get().n).toBe(1);
   });
 
+  it("keeps one row when the same visit is read again, with the later reading", async () => {
+    const { env, d1 } = setup();
+    await persistReport(env, report(), uuid(1), T0);
+    const later = report({ verdict: { score: 20, classification: "likely_bot", risk: "high", reasons: [{ id: "honeypot_triggered", severity: "high", points: 35 }] } });
+    await persistReport(env, later, uuid(1), T1);
+    const rows = d1.db.prepare("SELECT score, classification, reasons, received_at FROM reports").all();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ score: 20, classification: "likely_bot", received_at: T0.toISOString() });
+    expect(rows[0].reasons).toContain("honeypot_triggered");
+    expect(d1.db.prepare("SELECT SUM(accepted) n FROM ledger").get().n).toBe(1);
+    await forgetReport(env, uuid(1), T1);
+    expect(d1.db.prepare("SELECT COUNT(*) n FROM reports").get().n).toBe(0);
+  });
+
   it("writes nothing when the kill switch is set or the ledger is unreadable", async () => {
     const off = setup({ COLLECT_DISABLED: "1" });
     expect(await persistReport(off.env, report(), uuid(1), T0)).toBe(false);

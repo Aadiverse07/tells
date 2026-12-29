@@ -10,20 +10,20 @@ const table = (names) => `Migrations to be applied:
 ${names.map((name) => `│ ${name.padEnd(23)} │`).join("\n├─────────────────────────┤\n")}
 └─────────────────────────┘
 `;
-const fresh = table(["0001_reports.sql", "0002_insights.sql", "0003_shared_reports.sql"]);
-const onlyShared = table(["0003_shared_reports.sql"]);
+const fresh = table(["0001_reports.sql", "0002_insights.sql", "0003_shared_reports.sql", "0004_report_agent.sql"]);
+const onlyShared = table(["0004_report_agent.sql"]);
 const none = "\n✅ No migrations to apply!\n";
 
 describe("pending migrations", () => {
   it("reads the names out of the table and out of the none message", () => {
-    expect(pendingMigrations(fresh)).toEqual(["0001_reports.sql", "0002_insights.sql", "0003_shared_reports.sql"]);
+    expect(pendingMigrations(fresh)).toEqual(["0001_reports.sql", "0002_insights.sql", "0003_shared_reports.sql", "0004_report_agent.sql"]);
     expect(pendingMigrations(none)).toEqual([]);
   });
 });
 
 describe("what the deploy does with the listing", () => {
   it("applies when only the expected migration is pending", () => {
-    expect(decide(onlyShared)).toMatchObject({ action: "apply", pending: ["0003_shared_reports.sql"] });
+    expect(decide(onlyShared)).toMatchObject({ action: "apply", pending: ["0004_report_agent.sql"] });
   });
 
   it("does nothing on a later run, when none is pending", () => {
@@ -31,7 +31,7 @@ describe("what the deploy does with the listing", () => {
   });
 
   it("applies all three when none is recorded, as on the live database whose catalog tables predate the migrations table", () => {
-    expect(decide(fresh)).toMatchObject({ action: "apply", pending: ["0001_reports.sql", "0002_insights.sql", "0003_shared_reports.sql"] });
+    expect(decide(fresh)).toMatchObject({ action: "apply", pending: ["0001_reports.sql", "0002_insights.sql", "0003_shared_reports.sql", "0004_report_agent.sql"] });
   });
 
   it("refuses an unlisted migration even when the listed ones are pending too", () => {
@@ -65,7 +65,7 @@ describe("running it", () => {
 
   it("throws when the migration is still pending after the apply", () => {
     const { wrangler } = record(onlyShared, true);
-    expect(() => run(["--remote"], EXPECTED_PENDING, wrangler)).toThrow(/still pending after apply: 0003_shared_reports.sql/);
+    expect(() => run(["--remote"], EXPECTED_PENDING, wrangler)).toThrow(/still pending after apply: 0004_report_agent.sql/);
   });
 
   it("never applies when nothing is pending", () => {

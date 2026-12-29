@@ -59,7 +59,9 @@ export function redactForShare(report, now = new Date()) {
     score: Number.isFinite(verdict.score) ? verdict.score : null,
     classification: short(verdict.classification, 32),
     risk: short(verdict.risk, 16),
-    checks
+    checks,
+    // Fixed names only: no claim and no id reaches a shared copy.
+    agents: (report?.agent?.observed || []).filter((row) => row.driving).map((row) => short(row.name, 32))
   };
 }
 
@@ -188,7 +190,7 @@ export function renderSharePage(record) {
       <p class="muted">A shared Tells result</p>
       <h1>${escapeHtml(verdictWord(record.classification))}</h1>
       <p>${escapeHtml(score)}</p>
-    </section>
+${record.agents?.length ? `      <p>Agent identified: <strong>${escapeHtml(record.agents.join(" and "))}</strong></p>\n` : ""}    </section>
     <section class="panel card card-paper">
       <h2>Checks performed</h2>
       <ul class="share-rows">
@@ -197,7 +199,7 @@ ${rows}
     </section>
     <section class="panel card card-plain share-note">
       <p>The score belongs to report schema ${escapeHtml(record.schema_version ?? "unknown")} and check catalog ${escapeHtml(record.catalog_version || "unknown")}. It was scored on <time datetime="${escapeHtml(record.scored_at)}">${escapeHtml(day(record.scored_at))}</time> and this link stops working on <time datetime="${escapeHtml(record.expires_at)}">${escapeHtml(day(record.expires_at))} at ${escapeHtml(clock(record.expires_at))} UTC</time>.</p>
-      <p>It shows only what the person who ran the check chose to share: the verdict, the score and each check's result. It leaves out the IP address, WebRTC addresses, fingerprint values, graphics card, fonts, browsing history length and extension results.</p>
+      <p>It shows only what the person who ran the check chose to share: the verdict, the score, each check's result and, if a browser agent was seen driving the page, its name. It leaves out the IP address, WebRTC addresses, fingerprint values, graphics card, fonts, browsing history length and extension results.</p>
     </section>`);
 }
 

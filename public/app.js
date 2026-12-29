@@ -1,5 +1,6 @@
 import { setupChallenge } from "./challenge.js";
 import { setupButtons } from "./controls.js";
+import { setupHoneypot } from "./honeypot.js";
 import { setupCollectionToggle, showCollectedTotal } from "./collection-ui.js";
 import { runChecks } from "./report.js";
 import {
@@ -28,6 +29,7 @@ function boot() {
   setupAgentMarkerProbe(state);
   setupChallenge(state, renderRuntime, runChecks);
   setupButtons(state, runChecks, setStatus);
+  setupHoneypot(state, runChecks);
   setupCollectionToggle();
   showCollectedTotal();
   renderRuntime(state);

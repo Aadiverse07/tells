@@ -73,6 +73,7 @@ export const REASON_IDS = Object.freeze([
   "agent_page_markers",
   "pointer_twist",
   "pointer_zero_pressure",
+  "honeypot_triggered",
   "ua_platform_mismatch",
   "worker_platform_mismatch",
   "iframe_platform_mismatch",
@@ -240,7 +241,8 @@ export const DECISIVE_REASON_IDS = new Set([
   "synthetic_input",
   "agent_page_markers",
   "pointer_twist",
-  "pointer_zero_pressure"
+  "pointer_zero_pressure",
+  "honeypot_triggered"
 ]);
 
 // Several reasons measure the same underlying fact, so their points stack. Each group below can
@@ -719,7 +721,7 @@ export function scoreRemoteControlTells(client, { isMobileBrowser = false } = {}
   scoreAgentControl(client, penalize);
 }
 
-// Three readings of a browser under an agent's control, each decisive. The page cannot see a debugger
+// Readings of a browser under an agent's control, each decisive. The page cannot see a debugger
 // attach itself, only what the controller does: the elements its extension adds to the page, a twist the
 // extension stamps on its pointer events, and a press with no pressure that raw CDP input produces.
 export function scoreAgentControl(client, penalize) {
@@ -727,6 +729,9 @@ export function scoreAgentControl(client, penalize) {
   const markers = classifyAgentMarkers(tells.agentMarkers);
   if (markers) {
     penalize(35, "agent_page_markers", "high", `A browser agent's own page elements were found: ${agentNames(markers)} (${describeAgentMarkers(markers)}). Its extension adds them while it works in a tab.`, markers);
+  }
+  if (Number.isInteger(tells.honeypot) && tells.honeypot > 0) {
+    penalize(35, "honeypot_triggered", "high", "Software clicked a button that is off screen, out of the tab order and hidden from screen readers, so no person can reach it.", { clicks: Math.min(tells.honeypot, 50) });
   }
   const pointer = classifyPointerTells(tells.pointer, client?.browser?.userAgent);
   if (pointer?.twist) {

@@ -40,7 +40,17 @@
         }
       }
     },
-    "detections": { "$ref": "#/$defs/detections" }
+    "detections": { "$ref": "#/$defs/detections" },
+    "agent": {
+      "description": "Present only when a browser agent was observed or claimed. observed comes from the agent's own traces; extension_id is that agent's published id, not a value read from the browser. claimed is what the visitor says and is never verified. Not a verdict input.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["observed", "claimed"],
+      "properties": {
+        "observed": { "type": "array", "items": { "type": "object" } },
+        "claimed": { "type": "array", "items": { "type": "object" } }
+      }
+    }
   },
   "$defs": {
     "schemaVersion": { "const": 1 },
@@ -108,6 +118,7 @@
                   "agent_page_markers",
                   "pointer_twist",
                   "pointer_zero_pressure",
+                  "honeypot_triggered",
                   "ua_platform_mismatch",
                   "worker_platform_mismatch",
                   "iframe_platform_mismatch",
