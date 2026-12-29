@@ -231,6 +231,17 @@ describe("recordInteraction", () => {
     delete globalThis.Element;
   });
 
+  it("counts a zero-pressure mouse press and a twisted mouse move before the sampling throttle, and keeps no event for them", () => {
+    const { state, dispatch } = pageWithCapture();
+    const pointer = { pointerType: "mouse", button: 0, buttons: 1, clientX: 5, clientY: 5, pressure: 0, twist: 0 };
+    dispatch("pointerdown", "body", pointer);
+    dispatch("pointermove", "body", { ...pointer, buttons: 0, twist: 217 });
+    dispatch("pointermove", "body", { ...pointer, buttons: 0, twist: 217 });
+    expect(state.pointerTells).toEqual({ twist: 2, zeroPressureDown: 1 });
+    dispatch("pointerdown", "body", { ...pointer, pressure: 0.5 });
+    expect(state.pointerTells).toEqual({ twist: 2, zeroPressureDown: 1 });
+  });
+
   it("records Tab from outside the task as a key gesture and does not count that key twice", () => {
     const { state, dispatch } = pageWithCapture();
     dispatch("keydown", "body", { key: "Tab", code: "Tab", repeat: false });

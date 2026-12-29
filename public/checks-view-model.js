@@ -1,3 +1,5 @@
+import { AGENT_MARKER_LABELS, classifyAgentMarkers } from "./agent-markers.js";
+import { classifyPointerTells } from "./pointer-tells.js";
 import { buildExtensionInsights, extensionMethodLabel, namedExtensions } from "./extension-insights.js";
 import { STABILITY_SURFACES } from "./fingerprint-stability.js";
 import { DNS_RESOLVER_STATUSES } from "./dns-resolver-status.js";
@@ -22,6 +24,12 @@ const DNS_STATUS_TEXT = {
   public_resolver: "public DNS service",
   different_country: "resolver in another country"
 };
+
+// The Managed bot score and TLS fingerprint rows read fields only Cloudflare Bot Management supplies.
+// A check that can never run on this zone is not shown or counted.
+function botManagementAbsent({ server }) {
+  return server.cloudflareBotManagement?.available !== true;
+}
 
 export const CHECKS = [
   {
@@ -98,6 +106,8 @@ export const CHECKS = [
     pass: "Cloudflare bot score is not low",
     slug: "managed-bot-score",
     reasons: ["managed_bot_score_low", "managed_bot_score_borderline", "cloudflare_verified_bot"],
+    // Cloudflare Bot Management is an add-on. Without it the check can never run, so there is no row.
+    hidden: botManagementAbsent,
     available: ({ server }) => server.cloudflareBotManagement?.available === true,
     unavailable: () => na("Bot Management not active", "Cloudflare bot score not available"),
     observe: ({ server }) => {
@@ -111,6 +121,7 @@ export const CHECKS = [
     pass: "TLS handshake recorded for comparison",
     slug: "tls-fingerprint",
     reasons: [],
+    hidden: botManagementAbsent,
     available: ({ server }) => Boolean(server.cloudflareBotManagement?.ja4 || server.cloudflareBotManagement?.ja3Hash),
     unavailable: () => na("no JA4 or JA3 fingerprint", "TLS fingerprint not available"),
     observe: ({ server }) => {
@@ -284,7 +295,7 @@ export const CHECKS = [
     group: "automation",
     pass: "No remote-control tells found",
     slug: "remote-control-tells",
-    reasons: ["automation_globals", "document_automation_keys", "cdp_serialization_signal", "webdriver_own_property", "webdriver_getter_patched", "native_function_patched", "prototype_lie_mismatch", "synthetic_input", "input_while_hidden", "input_without_focus", "zero_size_window", "infobar_band", "infobar_appeared", "takeover_overlay"],
+    reasons: ["automation_globals", "document_automation_keys", "cdp_serialization_signal", "webdriver_own_property", "webdriver_getter_patched", "native_function_patched", "prototype_lie_mismatch", "synthetic_input", "input_while_hidden", "input_without_focus", "zero_size_window", "infobar_band", "infobar_appeared", "takeover_overlay", "agent_page_markers", "pointer_twist", "pointer_zero_pressure"],
     available: ({ client }) => Boolean(client?.automation || client?.tells),
     observe: ({ client }) => {
       const found = [...(client.automation?.present || []), ...(client.tells?.documentAutomationKeys || [])];
@@ -293,7 +304,8 @@ export const CHECKS = [
         found.length ? `driver keys: ${found.slice(0, 3).join(", ")}${found.length > 3 ? ` +${found.length - 3}` : ""}` : "no driver globals",
         tells.webdriver ? (tells.webdriver.getterNative === false || tells.webdriver.definedOn === "navigator" ? "webdriver patched" : "native webdriver getter") : null,
         tells.input?.untrusted ? plural(tells.input.untrusted, "scripted input") : null,
-        overlaySummary(client.surfaces?.takeoverOverlay)
+        overlaySummary(client.surfaces?.takeoverOverlay),
+        agentControlSummary(tells, client.browser?.userAgent)
       ]);
     }
   },
@@ -339,6 +351,7 @@ export function buildCheckRows(report) {
   const reasons = Array.isArray(report?.verdict?.reasons) ? report.verdict.reasons : [];
 
   return CHECKS
+    .filter((check) => !check.hidden?.(context))
     .map((check) => {
       const matched = reasons
         .filter((reason) => check.reasons.includes(reason.id))
@@ -393,6 +406,17 @@ function extensionSurfaceSummary(extensions) {
   const countInsight = insights.find((item) => item.id === "count");
   if (Number(extensions.budgetSkipped) > 0 && countInsight) return `${method}: ${countInsight.text}`;
   return `${method}: ${count}.`;
+}
+
+// What the three agent-control readings found, in plain words. Silent when nothing was found.
+function agentControlSummary(tells, userAgent) {
+  const parts = [];
+  const markers = classifyAgentMarkers(tells.agentMarkers);
+  if (markers) parts.push(`agent page elements: ${markers.found.map((id) => AGENT_MARKER_LABELS[id]).join(", ")}`);
+  const pointer = classifyPointerTells(tells.pointer, userAgent);
+  if (pointer?.twist) parts.push(`${plural(pointer.twist, "mouse event")} with a twist`);
+  if (pointer?.zeroPressureDown) parts.push(`${plural(pointer.zeroPressureDown, "mouse press")} with zero pressure`);
+  return parts.length ? parts.join(", ") : null;
 }
 
 function overlaySummary(overlay) {
@@ -497,6 +521,9 @@ export const REASON_PLAIN = {
   infobar_band: "A Chrome infobar is showing, as unsupported launch flags cause",
   infobar_appeared: "A Chrome infobar opened during the visit",
   takeover_overlay: "A foreign overlay covers the page and blocks its controls",
+  agent_page_markers: "A browser agent's own controls are on the page",
+  pointer_twist: "Mouse events carry a twist a mouse never sends",
+  pointer_zero_pressure: "Mouse presses report zero pressure, as protocol input does",
   int_trusted: "Test input was generated by script",
   int_click_chain: "Click events arrived out of order",
   int_click_detail: "Click count looks wrong",

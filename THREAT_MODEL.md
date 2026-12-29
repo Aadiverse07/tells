@@ -10,7 +10,9 @@ place against it, and what the figures should and should not be read as.
   a bot can post a report that leaves out what would give it away. The server re-derives every
   score it can from the posted evidence (behavior events, interaction checks, stability samples)
   rather than trusting the client's verdict, and every verdict carries `classification_rule` and a
-  `coverage` field saying which checks ran and which could not.
+  `coverage` field saying which checks ran and which could not. A check that can never
+  run on this zone (the Managed bot score and TLS fingerprint, which need Cloudflare
+  Bot Management) is not counted or listed as not run.
 - **Replay or flood.** Submissions are unauthenticated. One actor can post many reports, by hand or
   by script, to move an aggregate card (a reason's share, a browser cohort's flagged rate).
 - **Poison slowly.** A patient actor can add crafted reports at a rate that looks like growth.

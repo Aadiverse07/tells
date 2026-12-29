@@ -100,7 +100,8 @@ describe("a redacted field never reaches the stored copy or the page", () => {
     const validate = new Ajv2020({ allErrors: true, strict: false, validateFormats: false })
       .compile(JSON.parse(readFileSync(new URL("../schemas/shared-report.schema.json", import.meta.url), "utf8")));
     expect(validate(record), JSON.stringify(validate.errors)).toBe(true);
-    expect(record.checks.map((check) => check.name)).toEqual(CHECKS.map((check) => check.name));
+    // The two Bot Management rows can never run on this zone, so a shared record does not list them.
+    expect(record.checks.map((check) => check.name)).toEqual(CHECKS.map((check) => check.name).filter((name) => name !== "Managed bot score" && name !== "TLS fingerprint"));
     const page = await (await open(env, id)).text();
     expect(page).toContain("Checks performed");
     expect(page).toContain("Request profile");

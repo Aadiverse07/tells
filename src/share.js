@@ -40,7 +40,8 @@ export function redactForShare(report, now = new Date()) {
   const verdict = report?.verdict || {};
   const reasons = Array.isArray(verdict.reasons) ? verdict.reasons : [];
   const rows = buildCheckRows(report);
-  const checks = CHECKS.map((check) => {
+  // A row that cannot exist on this zone (no Bot Management) is not in the record, so a shared page never lists it.
+  const checks = CHECKS.filter((check) => rows.some((row) => row.name === check.name)).map((check) => {
     const worst = reasons
       .filter((reason) => check.reasons.includes(reason?.id))
       .sort((a, b) => (SEVERITY_RANK[b.severity] || 0) - (SEVERITY_RANK[a.severity] || 0))[0];

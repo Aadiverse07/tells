@@ -1,5 +1,7 @@
 import { BEHAVIOR_RECENT_EVENT_LIMIT, scoreBehavior, summarizePointerMoves } from "./behavior-score.js";
 import { pushGeometry, readGeometry } from "./infobar-band.js";
+import { createAgentMarkerProbe, observeAgentMarkers } from "./agent-markers.js";
+import { countPointerTell } from "./pointer-tells.js";
 import { createOverlayProbe, observeOverlayProbe } from "./takeover-overlay.js";
 import { collectPerformanceMemorySnapshot, buildPerformanceMemorySurface } from "./performance-memory.js";
 import { standardDeviation } from "./utils.js";
@@ -36,6 +38,8 @@ export function setupEventCapture(state) {
   };
 
   const pointerHandler = (event) => {
+    // Counted before the sampling throttle below, so a dropped move still counts.
+    countPointerTell(state.pointerTells, event);
     if (event.type === "pointermove") {
       if (state.interaction.endMs === null) recordPointerTrail(state, event);
       else state.interaction.trail.length = 0;
@@ -315,6 +319,12 @@ export function setupOverlayProbe(state) {
     window,
     () => Math.round(performance.now() - state.startedAt)
   );
+}
+
+// The ids a browser agent adds to the page, from boot: a marker removed or hidden before the
+// report is built is still on record.
+export function setupAgentMarkerProbe(state) {
+  state.agentMarkers = observeAgentMarkers(createAgentMarkerProbe(), document, window);
 }
 
 // Window and page sizes at load and on every resize, so a Chrome infobar that comes or goes is on record.

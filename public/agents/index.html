@@ -82,7 +82,7 @@ const report = JSON.parse(
             </tr>
             <tr>
               <td><code>GET /api/check</code></td>
-              <td>A verdict scored from the request alone: headers, IP reputation, TLS and managed bot signals. No browser readings involved. The body is <code>{ schema_version, ok, receivedAt, verdict, server }</code> with <code>schema_version</code> <code>1</code> (<code>schemas/check.schema.json</code>).</td>
+              <td>A verdict scored from the request alone: headers, IP reputation and TLS, plus managed bot signals where Cloudflare Bot Management is present. No browser readings involved. The body is <code>{ schema_version, ok, receivedAt, verdict, server }</code> with <code>schema_version</code> <code>1</code> (<code>schemas/check.schema.json</code>).</td>
             </tr>
             <tr>
               <td><code>POST /api/report</code></td>
@@ -150,7 +150,7 @@ node bin/tells.js</code></pre>
           reads Pass, and a check whose readings never arrived reads Not available. Not available
           is a statement about the browser or the plan this site runs on, not a failure.</li>
         <li><code>detections</code> lists which detection areas ran at all. A missing row means
-          that area was not evaluated (for example the managed bot score on a plan without it),
+          that area was not evaluated (for example the managed bot score and TLS fingerprint on a zone without Cloudflare Bot Management, which are left out rather than listed as not run),
           which is different from evaluating clean.</li>
       </ul>
       <p>The <a href="/methodology/">methodology</a> is the account of that score, the pass,
