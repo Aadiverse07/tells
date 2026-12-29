@@ -36,7 +36,7 @@ gh run list --workflow publish-blowhorn-tells.yml --limit 1 --json displayTitle,
 ```
 
 - CI and Release Drafter must both be `success` for `$SHA`. Wait for a run in progress. Stop on a failure.
-- Note the newest successful deploy's `databaseId` and `headSha`. That is what a rollback returns to.
+- Note the newest successful deploy's `databaseId` and `headSha`. It is the usual rollback target if this release goes wrong.
 - If the last npm publish failed, read its log first: `gh run view <id> --log-failed`. `E404 ... PUT
   https://registry.npmjs.org/blowhorn-tells` means npm does not trust the workflow. An npm owner has to set
   up trusted publishing (README, "Release") and a new setting lapses unless a publish uses it within 2 days. Tell the
