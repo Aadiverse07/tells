@@ -10,7 +10,7 @@ export const WINDOWS = [7, 30, 90];
 export const CARD_IDS = Object.keys(CARD_ART);
 const FLAGGED = (cls) => cls !== "likely_human";
 
-// A product is shown only from this many runs in the window, so a figure never points at a few visitors.
+// A product is listed only from this many runs in the window. Runs are not people: one visitor can make five.
 export const EXTENSION_MIN_RUNS = 5;
 export const EXTENSION_NOTE = "Detection is partial: id probes run on Chromium browsers only, and a miss is not proof that an extension is absent. Shares are of runs that reported extension checks, from a sample of visitors.";
 
