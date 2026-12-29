@@ -146,7 +146,7 @@ async function loadTotal() {
 }
 
 document.addEventListener("click", async (event) => {
-  const t = event.target.closest("button, [data-reason]");
+  const t = event.target.closest("button, [data-reason], [data-permalink]");
   if (!t) return;
   if (t.dataset.window) {
     windowDays = Number(t.dataset.window);
@@ -172,6 +172,18 @@ document.addEventListener("click", async (event) => {
       status.textContent = "Quote copied.";
     } catch (_) {
       status.textContent = "Copy failed. Select the claim text instead.";
+    }
+  } else if (t.dataset.permalink) {
+    // A modified click opens the card somewhere else. The browser handles that alone.
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    // An address without this window would reload the page on the way to the card, and lose the message.
+    if (location.search !== `?window=${windowDays}`) history.replaceState(null, "", `?window=${windowDays}`);
+    const status = document.querySelector(`[data-status="${t.dataset.permalink}"]`);
+    try {
+      await navigator.clipboard.writeText(t.href);
+      status.textContent = "Link copied.";
+    } catch (_) {
+      status.textContent = "Copy failed. Copy the address bar instead.";
     }
   } else if (t.dataset.weeks) {
     const on = document.getElementById(`card-${t.dataset.weeks}`).classList.toggle("by-week");

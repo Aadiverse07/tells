@@ -189,3 +189,60 @@ test("insights show no cards from the previous window while the next one is pend
   await settle("7");
   await expect(page.locator("#card-reasons h2")).toHaveText("7 day result");
 });
+
+// Loads the cards with a clipboard that records what is written to it, or refuses the write.
+async function openWithClipboard(page, path, { fails = false } = {}) {
+  await page.addInitScript((refuse) => {
+    window.copied = [];
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (text) => {
+          if (refuse) throw new Error("denied");
+          window.copied.push(text);
+        }
+      }
+    });
+  }, fails);
+  await page.route("**/api/insights?*", (route) => route.fulfill({
+    json: { enabled: true, empty: false, cards: CARDS }
+  }));
+  await page.goto(path);
+  await expect(page.locator("#cards .insight")).toHaveCount(CARDS.length);
+}
+
+for (const path of ["/insights/?window=30", "/insights/"]) {
+  test(`Link copies the permalink, says so and jumps to the card from ${path}`, async ({ page, baseURL }) => {
+    await openWithClipboard(page, path);
+    await page.evaluate(() => { window.sameDocument = true; });
+
+    await page.locator("#card-datacenter [data-permalink]").click();
+
+    const permalink = `${baseURL}/insights/?window=30#card-datacenter`;
+    await expect(page.locator('[data-status="datacenter"]')).toHaveText("Link copied.");
+    await expect(page).toHaveURL(permalink);
+    expect(await page.evaluate(() => window.copied)).toEqual([permalink]);
+    // A reload would have dropped the message and this marker.
+    expect(await page.evaluate(() => window.sameDocument)).toBe(true);
+  });
+}
+
+test("Link says when the permalink could not be copied, and still jumps to the card", async ({ page }) => {
+  await openWithClipboard(page, "/insights/?window=30", { fails: true });
+
+  await page.locator("#card-datacenter [data-permalink]").click();
+
+  await expect(page.locator('[data-status="datacenter"]')).toHaveText("Copy failed. Copy the address bar instead.");
+  await expect(page).toHaveURL(/#card-datacenter$/);
+});
+
+test("Link leaves modified and middle clicks to the browser", async ({ page }) => {
+  await openWithClipboard(page, "/insights/?window=30");
+  const link = page.locator("#card-datacenter [data-permalink]");
+
+  for (const options of [{ modifiers: ["Control"] }, { modifiers: ["Meta"] }, { modifiers: ["Shift"] }, { button: "middle" }]) {
+    await link.click(options);
+  }
+
+  await expect(page.locator('[data-status="datacenter"]')).toHaveText("");
+  expect(await page.evaluate(() => window.copied)).toEqual([]);
+});
