@@ -23,9 +23,11 @@ const emptyResults = {
 function syncGooey(slot) {
   slot.gooey.hidden = !(slot.text.value.trim() || slot.file.files?.length);
   // Hiding because the slot is empty also closes the confirmation, so the
-  // next report in this slot starts closed. Resetting only syncs the
-  // control's open state, so focus stays where it is (e.g. the textarea).
-  if (slot.gooey.hidden) slot.gooey._gooeyResetClosed?.();
+  // next report in this slot starts closed. An emptied textarea closes it
+  // too, even when a chosen file keeps the button visible. Resetting only
+  // syncs the control's open state, so focus stays where it is (e.g. the
+  // textarea).
+  if (slot.gooey.hidden || !slot.text.value.trim()) slot.gooey._gooeyResetClosed?.();
 }
 
 function clearComparison() {
@@ -76,6 +78,10 @@ $("#compareForm").addEventListener("submit", (event) => {
 });
 
 function readDropped(file, slot) {
+  // A picked or dropped file replaces the slot's report, so close any open
+  // confirmation now - before the read finishes - rather than leaving the
+  // old confirmation able to clear the new report.
+  slot.gooey._gooeyResetClosed?.();
   slot.reader?.abort();
   const reader = new FileReader();
   slot.reader = reader;
