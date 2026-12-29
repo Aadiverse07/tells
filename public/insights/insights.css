@@ -33,6 +33,11 @@
 .insights-page .as-table .tiles { display: block; }
 .insights-page .ext-weeks, .insights-page .by-week .ext-ranked { display: none; }
 .insights-page .by-week .ext-weeks { display: block; }
+.insights-page .ext-weeks table { width: 100%; }
+.insights-page .ext-date, .insights-page .ext-n, .insights-page .ext-item { display: block; }
+.insights-page .ext-date, .insights-page .ext-n { white-space: nowrap; }
+.insights-page .ext-ranked th[scope="row"] { overflow-wrap: normal; word-break: normal; }
+.insights-page .ext-n { font-weight: 400; }
 .insights-page .up { color: var(--warn-ink); }
 .insights-page .down { color: var(--link); }
 .insights-page .try { margin: 12px 0 4px; }
