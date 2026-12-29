@@ -134,3 +134,87 @@ test("a newer file read replaces only the pending read in its own slot", async (
   await expect(page.locator("#textA")).toHaveValue("new A");
   await expect(page.locator("#textB")).toHaveValue("report B");
 });
+
+test("a native click with no preceding press opens the confirmation", async ({ page }) => {
+  await page.goto("/compare/");
+  await page.locator("#textA").fill(JSON.stringify(human));
+
+  // Native activation only: a click with no pointer or key event before it.
+  await page.locator("#gooeyDeleteA .gooey-trigger").evaluate((el) => el.click());
+
+  await expect(page.locator("#gooeyDeleteA .gooey-trigger")).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator("#gooeyDeleteA")).toHaveClass(/gooey-is-open/);
+});
+
+test("a native click with no preceding press opens the confirmation at a mobile width", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/compare/");
+  await page.locator("#textA").fill(JSON.stringify(human));
+
+  await page.locator("#gooeyDeleteA .gooey-trigger").evaluate((el) => el.click());
+
+  await expect(page.locator("#gooeyDeleteA .gooey-trigger")).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator("#gooeyDeleteA")).toHaveClass(/gooey-is-open/);
+});
+
+test("emptying a slot closes its confirmation so the next report starts closed", async ({ page }) => {
+  await page.goto("/compare/");
+
+  for (const slot of ["A", "B"]) {
+    const text = page.locator(`#text${slot}`);
+    const gooey = page.locator(`#gooeyDelete${slot}`);
+    const trigger = page.getByRole("button", { name: `Clear Report ${slot}` });
+
+    await text.fill(JSON.stringify(human));
+    await expect(trigger).toBeVisible();
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await trigger.click();
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await expect(gooey).toHaveClass(/gooey-is-open/);
+
+    await text.fill("");
+    await expect(gooey).toBeHidden();
+
+    await text.fill(JSON.stringify(bot));
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await expect(gooey).not.toHaveClass(/gooey-is-open/);
+    await expect(gooey.locator(".gooey-pills")).toHaveAttribute("aria-hidden", "true");
+    await expect.poll(() => gooey.locator(".gooey-pill--confirm").evaluate((el) => el.tabIndex)).toBe(-1);
+    await expect.poll(() => gooey.locator(".gooey-pill--cancel").evaluate((el) => el.tabIndex)).toBe(-1);
+    // Resetting while the slot was hidden must not move focus from the textarea.
+    await expect(text).toBeFocused();
+  }
+
+  // Slot B's cycle leaves slot A closed and untouched.
+  await expect(page.getByRole("button", { name: "Clear Report A" })).toHaveAttribute("aria-expanded", "false");
+});
+
+test("mouse and keyboard activation open once with no double toggle", async ({ page }) => {
+  await page.goto("/compare/");
+  await page.locator("#textA").fill(JSON.stringify(human));
+  const trigger = page.getByRole("button", { name: "Clear Report A" });
+  await expect(trigger).toBeVisible();
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+
+  // Mouse: pointerdown opens, so the click that follows must not toggle it shut.
+  await trigger.click();
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+
+  await page.keyboard.press("Escape");
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  await expect(trigger).toBeFocused();
+
+  // Enter opens and moves focus to Cancel; Escape closes back onto the trigger.
+  await page.keyboard.press("Enter");
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("button", { name: "Cancel clearing Report A" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  await expect(trigger).toBeFocused();
+
+  // Space opens again.
+  await page.keyboard.press(" ");
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+});

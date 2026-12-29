@@ -22,6 +22,10 @@ const emptyResults = {
 // row keeps its height whether the button is there or not.
 function syncGooey(slot) {
   slot.gooey.hidden = !(slot.text.value.trim() || slot.file.files?.length);
+  // Hiding because the slot is empty also closes the confirmation, so the
+  // next report in this slot starts closed. Resetting only syncs the
+  // control's open state, so focus stays where it is (e.g. the textarea).
+  if (slot.gooey.hidden) slot.gooey._gooeyResetClosed?.();
 }
 
 function clearComparison() {

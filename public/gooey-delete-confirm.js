@@ -603,6 +603,33 @@
     };
     syncOpenState(false);
 
+    // A press already toggles this control on the press itself: pointerdown
+    // does it for mouse/touch, and Enter/Space do in onKeyDown below (their
+    // preventDefault means no click should follow, but mark anyway in case a
+    // browser still sends one). A click follows a real press, so it must not
+    // toggle a second time. The mark is refreshed when the pointer is
+    // released, so holding the press does not let it expire early, and it
+    // expires PRESS_TOGGLE_MS after the press so a press whose click never
+    // arrives cannot swallow a later native click.
+    const PRESS_TOGGLE_MS = 1000;
+    let pressToggleAt = -Infinity;
+    let pointerTogglePending = false;
+    const markPressToggle = () => { pressToggleAt = performance.now(); };
+
+    // Reset straight to closed (no tween): the compare page hides the
+    // control when its slot empties, and the next report in that slot must
+    // start with only the trash button. This only syncs the open state, so
+    // it never moves focus.
+    const resetClosed = () => {
+      pointerTogglePending = false;
+      pressToggleAt = -Infinity;
+      sim.live = { open: false, u: 1, fa: 0, fb: 0 };
+      sim.pa = 0;
+      sim.pb = 0;
+      syncOpenState(false);
+    };
+    root._gooeyResetClosed = resetClosed;
+
     const onMove = (e) => {
       // Coordinates relative to the root, whatever element is the target:
       // the invisible Confirm/Cancel buttons overlay the pills when open, so
@@ -619,13 +646,25 @@
     const onDown = (e) => {
       onMove(e);
       sim.ptr.down = true;
+      // A new press supersedes any mark left by an earlier one.
+      pointerTogglePending = false;
+      pressToggleAt = -Infinity;
       const hit = hitTest(sim.ptr.x, sim.ptr.y);
       if (!hit) return;
       if (!sim.live.open && hit === 'A') startTween(true);
       else if (sim.live.open) startTween(false);
+      else return;
+      pointerTogglePending = true;
+      markPressToggle();
     };
-    const onUp = () => {
+    const onUp = (e) => {
       sim.ptr.down = false;
+      if (!pointerTogglePending) return;
+      pointerTogglePending = false;
+      // The click follows the release, so the mark runs from here; a release
+      // off the trigger sends no click to it, so drop the mark instead.
+      if (!e || triggerBtn.contains(e.target)) markPressToggle();
+      else pressToggleAt = -Infinity;
     };
 
     // Keyboard accessibility: Enter/Space on the trigger opens (focus moves
@@ -634,6 +673,7 @@
     const onKeyDown = (e) => {
       if (e.key === 'Escape' && sim.live.open) {
         e.preventDefault();
+        pressToggleAt = -Infinity;
         startTween(false);
         triggerBtn.focus();
       } else if (e.target === triggerBtn && (e.key === 'Enter' || e.key === ' ')) {
@@ -644,6 +684,7 @@
         } else {
           startTween(false);
         }
+        markPressToggle();
       }
     };
 
@@ -656,12 +697,16 @@
     root.addEventListener('pointermove', onMove);
     root.addEventListener('pointerleave', onLeave);
     triggerBtn.addEventListener('pointerdown', onDown);
-    // In the static fallback the trigger is a plain button, so a click (not
-    // the canvas hit test) is what opens it.
+    // A click with no preceding press - native activation, e.g. assistive
+    // tech or el.click() - toggles here in both layouts. A click following
+    // a press that already toggled (see markPressToggle) is ignored, so
+    // mouse, touch and keyboard activation toggle only once.
     triggerBtn.addEventListener('click', () => {
-      if (root.classList.contains('gooey-is-static') && !sim.live.open) {
-        startTween(true);
+      if (performance.now() - pressToggleAt < PRESS_TOGGLE_MS) {
+        pressToggleAt = -Infinity;
+        return;
       }
+      startTween(!sim.live.open);
     });
     root.addEventListener('keydown', onKeyDown);
     window.addEventListener('pointerup', onUp);
@@ -677,6 +722,7 @@
     });
     cancelBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      pressToggleAt = -Infinity;
       startTween(false);
       triggerBtn.focus();
     });
@@ -908,6 +954,7 @@
       window.removeEventListener('pointercancel', onUp);
       confirmBtn.removeEventListener('click', () => {});
       cancelBtn.removeEventListener('click', () => {});
+      delete root._gooeyResetClosed;
       root.style.cursor = '';
     };
 
