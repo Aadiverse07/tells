@@ -4,8 +4,8 @@ import { escapeHtml } from "./utils.js";
 const $ = (selector) => document.querySelector(selector);
 
 const slots = {
-  A: { file: $("#fileA"), text: $("#textA"), gooey: $("#gooeyDeleteA"), reader: null },
-  B: { file: $("#fileB"), text: $("#textB"), gooey: $("#gooeyDeleteB"), reader: null }
+  A: { file: $("#fileA"), text: $("#textA"), gooey: $("#gooeyDeleteA"), reader: null, lastText: null },
+  B: { file: $("#fileB"), text: $("#textB"), gooey: $("#gooeyDeleteB"), reader: null, lastText: null }
 };
 
 // Result placeholders captured from compare/index.html on load, so they can
@@ -22,12 +22,19 @@ const emptyResults = {
 // row keeps its height whether the button is there or not.
 function syncGooey(slot) {
   slot.gooey.hidden = !(slot.text.value.trim() || slot.file.files?.length);
-  // Hiding because the slot is empty also closes the confirmation, so the
-  // next report in this slot starts closed. An emptied textarea closes it
-  // too, even when a chosen file keeps the button visible. Resetting only
-  // syncs the control's open state, so focus stays where it is (e.g. the
-  // textarea).
-  if (slot.gooey.hidden || !slot.text.value.trim()) slot.gooey._gooeyResetClosed?.();
+  // One rule: whenever the slot's report text has changed since it was last
+  // synced, close the confirmation, so it can never clear a report it was
+  // not opened for. Every route that changes the text ends up here: user
+  // edits fire the input listener below, and the code that sets .value
+  // directly (a finished file read, a confirmed clear) calls syncGooey
+  // right after. This also covers the slot emptying, with or without a
+  // chosen file keeping the button visible. Resetting only syncs the
+  // control's open state, so focus stays where it is (e.g. the textarea).
+  if (slot.lastText === null) slot.lastText = slot.text.value;
+  else if (slot.lastText !== slot.text.value) {
+    slot.lastText = slot.text.value;
+    slot.gooey._gooeyResetClosed?.();
+  }
 }
 
 function clearComparison() {

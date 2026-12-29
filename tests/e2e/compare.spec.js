@@ -384,3 +384,106 @@ test("dropping a replacement file closes the confirmation before the new file is
     await expect(gooey).not.toHaveClass(/gooey-is-open/);
   }
 });
+
+test("pasting a replacement over the selected report closes the confirmation", async ({ page }) => {
+  await page.goto("/compare/");
+
+  for (const slot of ["A", "B"]) {
+    const text = page.locator(`#text${slot}`);
+    const gooey = page.locator(`#gooeyDelete${slot}`);
+    const trigger = page.getByRole("button", { name: `Clear Report ${slot}` });
+
+    await text.fill(JSON.stringify(human));
+
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await trigger.click();
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await expect(gooey).toHaveClass(/gooey-is-open/);
+
+    // Select all of the report text and paste a replacement over it: the
+    // text changes from one non-empty report to another, without ever
+    // being emptied. insertText is the paste-equivalent input route.
+    await text.click();
+    await text.selectText();
+    await page.keyboard.insertText(JSON.stringify(bot));
+    await expect(text).toHaveValue(JSON.stringify(bot));
+
+    // The confirmation opened for the replaced report is closed, and
+    // closing it does not move focus out of the textarea.
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await expect(gooey).not.toHaveClass(/gooey-is-open/);
+    await expect(gooey.locator(".gooey-pills")).toHaveAttribute("aria-hidden", "true");
+    await expect.poll(() => gooey.locator(".gooey-pill--confirm").evaluate((el) => el.tabIndex)).toBe(-1);
+    await expect.poll(() => gooey.locator(".gooey-pill--cancel").evaluate((el) => el.tabIndex)).toBe(-1);
+    await expect(text).toBeFocused();
+  }
+
+  // Slot B's cycle leaves slot A closed and untouched.
+  await expect(page.getByRole("button", { name: "Clear Report A" })).toHaveAttribute("aria-expanded", "false");
+});
+
+test("a file read finishing closes a confirmation opened while the read was pending", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.pendingFileReads = [];
+    window.FileReader = class {
+      result = null;
+      onload = null;
+      abort() {}
+      readAsText(file) {
+        this.file = file;
+        window.pendingFileReads.push(this);
+      }
+      finish(text) {
+        this.result = text;
+        this.onload?.();
+      }
+    };
+  });
+
+  await page.goto("/compare/");
+
+  for (const slot of ["A", "B"]) {
+    const text = page.locator(`#text${slot}`);
+    const gooey = page.locator(`#gooeyDelete${slot}`);
+    const trigger = page.getByRole("button", { name: `Clear Report ${slot}` });
+    const fileInput = page.locator(`#file${slot}`);
+
+    let pending = await page.evaluate(() => window.pendingFileReads.length);
+    await fileInput.setInputFiles({
+      name: "report.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(human))
+    });
+    await expect.poll(() => page.evaluate(() => window.pendingFileReads.length)).toBe(pending + 1);
+    await page.evaluate(([index, value]) => window.pendingFileReads[index].finish(value), [pending, JSON.stringify(human)]);
+    await expect(text).toHaveValue(JSON.stringify(human));
+
+    // Pick a replacement file; while its read is still pending, open the
+    // confirmation for the report still showing in the textarea.
+    pending = await page.evaluate(() => window.pendingFileReads.length);
+    await fileInput.setInputFiles({
+      name: "replacement.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(bot))
+    });
+    await expect.poll(() => page.evaluate(() => window.pendingFileReads.length)).toBe(pending + 1);
+
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await trigger.click();
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await expect(gooey).toHaveClass(/gooey-is-open/);
+
+    // The read finishes and replaces the textarea contents directly (no
+    // input event): the confirmation opened for the old report closes.
+    await page.evaluate(([index, value]) => window.pendingFileReads[index].finish(value), [pending, JSON.stringify(bot)]);
+    await expect(text).toHaveValue(JSON.stringify(bot));
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await expect(gooey).not.toHaveClass(/gooey-is-open/);
+    await expect(gooey.locator(".gooey-pills")).toHaveAttribute("aria-hidden", "true");
+    await expect.poll(() => gooey.locator(".gooey-pill--confirm").evaluate((el) => el.tabIndex)).toBe(-1);
+    await expect.poll(() => gooey.locator(".gooey-pill--cancel").evaluate((el) => el.tabIndex)).toBe(-1);
+  }
+
+  // Slot B's cycle leaves slot A closed and untouched.
+  await expect(page.getByRole("button", { name: "Clear Report A" })).toHaveAttribute("aria-expanded", "false");
+});
