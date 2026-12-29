@@ -335,6 +335,10 @@ describe("a check that can never run is not counted", () => {
 
 describe("the Muse overlay host", () => {
   const doc = { body: {}, documentElement: {} };
+  const full = {
+    position: "fixed", top: "0px", right: "0px", bottom: "0px", left: "0px",
+    width: "auto", height: "auto", margin: "0px", padding: "0px", zIndex: "2147483647"
+  };
   const host = (overrides = {}) => ({
     nodeType: 1,
     localName: "czxej-jgewjs",
@@ -343,7 +347,7 @@ describe("the Muse overlay host", () => {
     getAttribute: (name) => (name === "popover" ? "manual" : null),
     childNodes: [],
     shadowRoot: null,
-    style: { position: "fixed", zIndex: "2147483647" },
+    style: full,
     ...overrides
   });
 
@@ -357,7 +361,9 @@ describe("the Muse overlay host", () => {
     ["an extra attribute", { attributes: { length: 3 } }],
     ["no manual popover", { getAttribute: () => null }],
     ["a child", { childNodes: [{}] }],
-    ["a lower z-index", { style: { position: "fixed", zIndex: "1000" } }],
+    ["a lower z-index", { style: { ...full, zIndex: "1000" } }],
+    ["a 40px widget named modal-dialog", { localName: "modal-dialog", style: { ...full, right: "", bottom: "", width: "40px", height: "40px" } }],
+    ["a 40px widget named float-button", { localName: "float-button", style: { ...full, top: "", left: "", width: "40px", height: "40px" } }],
     ["a nested element", { parentElement: { localName: "main" } }]
   ])("does not match %s", (_name, overrides) => {
     expect(isMuseOverlayHost(host(overrides), doc)).toBe(false);

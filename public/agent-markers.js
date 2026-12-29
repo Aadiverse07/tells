@@ -23,7 +23,7 @@
 //
 // 3. The Muse overlay host. "Muse from Meta" 2.1.125 draws its overlay inside a closed shadow root
 //    on an element with a random five-letter, six-letter tag name, popover="manual" and an inline
-//    style that pins it over the whole window at the highest z-index, appended to <html> or to an
+//    style that stretches it over the whole window at the highest z-index, appended to <html> or to an
 //    open dialog. No other attributes, no children. It carries no name, so the shape is the trace:
 //    THIS TRACE DEPENDS ON THE EXTENSION'S CURRENT MARKUP, like the one above. It is recorded as
 //    the fixed label "muse-overlay-host", never the random tag. The overlay can be injected before
@@ -59,6 +59,20 @@ const MARKER_SET = new Set(AGENT_MARKER_IDS);
 // Not an element id: the label recorded for the Muse overlay host, which has no fixed name.
 export const MUSE_HOST_MARKER = "muse-overlay-host";
 const MUSE_HOST_TAG = /^[a-z]{5}-[a-z]{6}$/;
+// The inline styles that make the host cover the whole window on top of everything. All of them are
+// required, so another extension's small widget with a tag of the same shape does not match.
+const MUSE_HOST_STYLE = Object.freeze({
+  position: "fixed",
+  top: "0px",
+  right: "0px",
+  bottom: "0px",
+  left: "0px",
+  width: "auto",
+  height: "auto",
+  margin: "0px",
+  padding: "0px",
+  zIndex: "2147483647"
+});
 
 // The shadow tree's :host rule can be applied after the shadow root is populated, so a host is
 // checked again after these delays (milliseconds) as well as at collect time.
@@ -69,7 +83,8 @@ export function isMuseOverlayHost(element, doc) {
   if (!isTopLevel(element, doc) && element.parentElement?.localName !== "dialog") return false;
   if (element.getAttribute?.("popover") !== "manual" || element.attributes?.length !== 2) return false;
   if (element.childNodes?.length !== 0 || element.shadowRoot) return false;
-  return element.style?.position === "fixed" && element.style?.zIndex === "2147483647";
+  const style = element.style;
+  return Boolean(style) && Object.entries(MUSE_HOST_STYLE).every(([name, value]) => style[name] === value);
 }
 
 function recordIfMuse(probe, element, doc) {
