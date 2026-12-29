@@ -113,6 +113,7 @@ describe("compaction", () => {
     expect(agg("country", "GB")).toBe(5);
     expect(d1.db.prepare("SELECT COUNT(*) n FROM reports WHERE state = 0").get().n).toBe(0);
     expect(d1.db.prepare("SELECT v FROM state WHERE k = 'raw_held_bytes'").get().v).toBeGreaterThan(0);
+    expect(d1.db.prepare("SELECT COUNT(*) AS n FROM state WHERE k = 'compaction_conflict'").get().n).toBe(0);
     // A second run has nothing to do and makes no R2 call.
     expect((await compactReports(env, T1)).compacted).toBe(0);
     expect(r2.calls.put).toBe(1);
@@ -183,6 +184,19 @@ describe("compaction", () => {
     expect(new Set(rowsInD1.map((r) => r.key))).toEqual(new Set(r2.objects.keys()));
     expect(rowsInD1.reduce((sum, r) => sum + r.reports, 0)).toBe(200);
     expect(d1.db.prepare("SELECT SUM(r2_puts) p FROM ledger").get().p).toBe(r2.calls.put);
+  });
+
+  it("does not count rows again when another compaction already marked them", async () => {
+    const { env, d1 } = setup();
+    for (let i = 1; i <= 3; i += 1) await persistReport(env, report(), uuid(i), T0);
+    const batch = env.REPORTS.batch.bind(env.REPORTS);
+    env.REPORTS.batch = async (statements) => {
+      d1.db.prepare("UPDATE reports SET state = 1").run();
+      return batch(statements);
+    };
+    await expect(compactReports(env, T1)).rejects.toThrow(/constraint/i);
+    expect(d1.db.prepare("SELECT COUNT(*) AS n FROM agg_counts").get().n).toBe(0);
+    expect(d1.db.prepare("SELECT COUNT(*) AS n FROM reports WHERE state = 0").get().n).toBe(0);
   });
 
   it("does nothing in off mode", async () => {

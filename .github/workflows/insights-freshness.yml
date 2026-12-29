@@ -1,6 +1,12 @@
-# The insights report at /insights/ is rebuilt by the Worker's own scheduled job, not by a workflow. This run
-# only reads the live report once a day and fails when it has stopped being rebuilt, so a frozen report is
-# noticed without anyone opening the page. It needs no secret and installs nothing.
+# The insights report at /insights/ is rebuilt by the Worker's scheduled job. This workflow reads the live
+# report twice a day with a normal GET, the same request the page makes. When a window is stale, never
+# built, or still unreadable after one re-read, it asks the Worker to rebuild and republish, then reads
+# again. The run succeeds only when the live report is fresh. A failed run mails
+# tells@blowhorn.ai only if the report is still over 24 hours old or cannot be read.
+#
+# A scheduled run that GitHub never starts does not count as a failure, so the mail step does not run.
+# The later cron, 21:41 UTC, is the fallback for a dropped morning run. If both runs are dropped, or GitHub
+# disables schedules after 60 days without activity, nothing here runs and no mail is sent.
 
 name: Insights report freshness
 
@@ -8,6 +14,9 @@ on:
   schedule:
     # Off the hour, when scheduled runs start late or are dropped under load.
     - cron: '41 9 * * *'
+    # Fallback for a dropped morning run. If the morning run never started, this one still refreshes a
+    # stale report and mails only if it fails while the data is stale.
+    - cron: '41 21 * * *'
   workflow_dispatch:
 
 permissions:
@@ -15,14 +24,17 @@ permissions:
 
 concurrency:
   group: insights-freshness
-  cancel-in-progress: true
+  # Let a run finish, including its mail step. The two schedules are 12 hours apart.
+  cancel-in-progress: false
 
 jobs:
   check:
     # A fork has no deployed site of its own to watch.
     if: github.repository == 'blowhorn-ai/tells'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,6 +42,86 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
-      - name: Check the live insights report
-        run: node scripts/check-insights-freshness.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Check the live insights report and refresh it when stale
+        env:
+          INSIGHTS_REFRESH_SECRET: ${{ secrets.INSIGHTS_REFRESH_SECRET }}
+        run: node scripts/check-insights-freshness.mjs --refresh | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash -o pipefail {0}
+
+  email:
+    needs: check
+    # failure covers every failed step in check, including a missing refresh secret, a refresh that
+    # did not fix the report, and the check script crashing. cancelled is how a job that ran past
+    # timeout-minutes ends. It does not run when check is skipped.
+    if: always() && (needs.check.result == 'failure' || needs.check.result == 'cancelled') && github.repository == 'blowhorn-ai/tells'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+      - name: See whether the live insights report is over 24 hours old
+        id: freshness
+        run: |
+          set +e
+          node scripts/check-insights-freshness.mjs > "$RUNNER_TEMP/freshness.txt" 2> "$RUNNER_TEMP/freshness.err"
+          code=$?
+          set -e
+          if [ "$code" -eq 0 ]; then
+            echo "stale=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+          fi
+          {
+            echo "detail<<INSIGHTS_FRESHNESS_DETAIL"
+            cat "$RUNNER_TEMP/freshness.txt"
+            if [ -s "$RUNNER_TEMP/freshness.err" ]; then
+              printf '\n'
+              cat "$RUNNER_TEMP/freshness.err"
+            fi
+            echo "INSIGHTS_FRESHNESS_DETAIL"
+          } >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/freshness.txt" >> "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - name: Require the mail credentials
+        id: mail
+        # !cancelled() lifts the default success() check, so this also runs when the read above crashed
+        # or never ran. Only a report read as fresh stops the mail.
+        if: ${{ !cancelled() && steps.freshness.outputs.stale != 'false' }}
+        env:
+          MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
+          MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
+        run: |
+          missing=""
+          [ -n "$MAIL_USERNAME" ] || missing="${missing} MAIL_USERNAME"
+          [ -n "$MAIL_PASSWORD" ] || missing="${missing} MAIL_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "send=false" >> "$GITHUB_OUTPUT"
+            echo "::error::The insights staleness email cannot be sent. Missing GitHub secret(s):${missing}. Add MAIL_USERNAME and MAIL_PASSWORD (smtp.gmail.com port 465) to this repository."
+            exit 1
+          fi
+          echo "send=true" >> "$GITHUB_OUTPUT"
+        shell: bash
+      - name: Email tells@blowhorn.ai
+        # send is true only after the credential step exits 0. !cancelled() keeps an earlier failed
+        # step, such as checkout, from skipping the mail.
+        if: ${{ !cancelled() && steps.mail.outputs.send == 'true' }}
+        uses: dawidd6/action-send-mail@23dcd4cda5c371c0d0ce1dc09d65d627bf91018d # v25
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          username: ${{ secrets.MAIL_USERNAME }}
+          password: ${{ secrets.MAIL_PASSWORD }}
+          subject: Tells insights report is over 24 hours old
+          from: Tells <tells@blowhorn.ai>
+          to: tells@blowhorn.ai
+          body: |
+            The insights report at https://tells.blowhorn.ai/insights/ is over 24 hours old, was never built, or could not be read.
+            Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            ${{ steps.freshness.outputs.detail || 'The freshness check did not finish, so the live report was treated as unreadable.' }}

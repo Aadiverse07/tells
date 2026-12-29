@@ -9,6 +9,8 @@ import {
 } from "./report-catalog.js";
 import { BUDGET } from "./report-budget.js";
 import { WINDOWS, shareCardSvg } from "./insights.js";
+import { cachedCardFresh, cachedInsightsFresh, insightsApiCacheRequest, insightsCacheControl, insightsCardCacheRequest, insightsLastModified } from "./insights-cache.js";
+import { handleInsightsRefresh, insightsRefreshResponse } from "./insights-refresh.js";
 import { readInsightsPayload, refreshInsights } from "./insights-store.js";
 import { collectionStats, compactReports, pruneReports } from "./report-store.js";
 import { SCHEMA_VERSION } from "./schema-version.js";
@@ -52,6 +54,16 @@ async function scorePostedReadings(request, env, rawClient) {
   };
 }
 
+function payloadBuiltAt(stored) {
+  if (typeof stored !== "string") return null;
+  try {
+    const builtAt = JSON.parse(stored).built_at;
+    return typeof builtAt === "string" ? builtAt : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -67,6 +79,14 @@ export default {
       if (url.pathname.startsWith("/api/")) {
         const rateLimit = await checkApiRateLimit(request, env);
         if (!rateLimit.allowed) {
+          // The refresh route answers every body in its own schema, the rate-limit refusal included.
+          if (url.pathname === "/api/insights/refresh") {
+            return insightsRefreshResponse(
+              { ok: false, error: rateLimit.responseBody.error },
+              429,
+              { "Retry-After": String(API_RATE_LIMIT_RETRY_AFTER_SECONDS) }
+            );
+          }
           return json(rateLimit.responseBody, 429, {
             "Retry-After": String(API_RATE_LIMIT_RETRY_AFTER_SECONDS)
           });
@@ -124,17 +144,29 @@ export default {
         return new Response(request.method === "HEAD" ? null : page, { status: record ? 200 : 404, headers: SHARE_HEADERS });
       }
 
-      // The insights report. Reads one precomputed row (rebuilt by the scheduled job), cached for an hour.
+      // Rebuild of the stored report on request. The daily freshness workflow calls this when a window is stale.
+      // When a rebuild is due, the handler prunes and compacts first, then publishes. The bearer is
+      // INSIGHTS_REFRESH_SECRET. Authorization is not added to the CORS allow-list, so a page on
+      // another origin cannot send it. The response is status only and is not cached.
+      if (url.pathname === "/api/insights/refresh" && request.method === "POST") {
+        const cache = typeof caches !== "undefined" ? caches.default : null;
+        return handleInsightsRefresh(request, env, cache);
+      }
+
+      // The insights report. Reads one precomputed row. A cached copy is used only when its built_at is
+      // inside 24 hours, so a copy older than that, or an empty never-built response, is read from D1 instead.
+      // Browser max-age is at most an hour and never longer than the time left before that build turns 24 hours old.
       if (url.pathname === "/api/insights" && request.method === "GET") {
         const days = Number(url.searchParams.get("window") || 30);
         if (!WINDOWS.includes(days)) return json({ ok: false, error: `window must be one of ${WINDOWS.join(", ")}` }, 400);
         if (!env.REPORTS) return json({ enabled: false, empty: true, cards: [] });
         const cache = typeof caches !== "undefined" ? caches.default : null;
-        const cacheKey = new Request(`${url.origin}/api/insights?window=${days}`);
+        const cacheKey = insightsApiCacheRequest(url.origin, days);
         const cached = cache ? await cache.match(cacheKey) : null;
-        if (cached) return cached;
+        if (await cachedInsightsFresh(cached)) return cached;
         const stored = await readInsightsPayload(env, days);
-        const headers = { "Cache-Control": `public, max-age=${stored ? 3600 : 300}` };
+        const builtAt = payloadBuiltAt(stored);
+        const headers = { "Cache-Control": insightsCacheControl(builtAt) };
         const response = stored
           ? new Response(stored, { status: 200, headers: { "Content-Type": "application/json; charset=utf-8", ...headers } })
           : json({ enabled: true, empty: true, cards: [], sample: 0, window_days: days }, 200, headers);
@@ -142,19 +174,27 @@ export default {
         return response;
       }
 
-      // A shareable image for one insight card, as SVG. Cache first, then the same stored payload: never a scan.
+      // A shareable image for one insight card, as SVG. A cached card is used only when its Last-Modified
+      // is a snapshot build inside 24 hours. A card cached before that header is a miss. Never a scan.
       const shareMatch = url.pathname.match(/^\/insights\/card\/([a-z]+)\.svg$/);
       if (shareMatch && request.method === "GET") {
         const days = Number(url.searchParams.get("window") || 30);
         if (!WINDOWS.includes(days) || !env.REPORTS) return new Response("Not found", { status: 404 });
         const cache = typeof caches !== "undefined" ? caches.default : null;
-        const cacheKey = new Request(`${url.origin}/insights/card/${shareMatch[1]}.svg?window=${days}`);
+        const cacheKey = insightsCardCacheRequest(url.origin, shareMatch[1], days);
         const cached = cache ? await cache.match(cacheKey) : null;
-        if (cached) return cached;
+        if (cachedCardFresh(cached)) return cached;
         const stored = await readInsightsPayload(env, days);
-        const card = stored ? JSON.parse(stored).cards?.find((c) => c.id === shareMatch[1]) : null;
+        const payload = stored ? JSON.parse(stored) : null;
+        const card = payload?.cards?.find((c) => c.id === shareMatch[1]) || null;
         if (!card) return new Response("Not found", { status: 404, headers: { "Cache-Control": "public, max-age=300" } });
-        const response = new Response(shareCardSvg(card), { headers: { "Content-Type": "image/svg+xml; charset=utf-8", "Cache-Control": "public, max-age=3600" } });
+        const headers = {
+          "Content-Type": "image/svg+xml; charset=utf-8",
+          "Cache-Control": insightsCacheControl(payload.built_at)
+        };
+        const modified = insightsLastModified(payload.built_at);
+        if (modified) headers["Last-Modified"] = modified;
+        const response = new Response(shareCardSvg(card), { headers });
         if (cache) ctx?.waitUntil?.(cache.put(cacheKey, response.clone()));
         return response;
       }
@@ -190,6 +230,8 @@ export default {
   },
 
   // Hourly: aggregate waiting rows and write the hour's R2 object. At 03:xx UTC also prune past retention.
+  // The refresh endpoint runs the same compact, and both prunes, when a rebuild is due, so a missed cron
+  // still catches up. That endpoint does not publish a snapshot when compaction fails or is still behind.
   async scheduled(controller, env, ctx) {
     const when = new Date(controller?.scheduledTime ?? Date.now());
     const work = (async () => {

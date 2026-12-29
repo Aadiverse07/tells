@@ -23,6 +23,16 @@ export const VALIDATORS = [
     schemaPath: "schemas/fingerprint-stability.schema.json",
     outputPath: "public/generated/validate-fingerprint-stability.js",
     exportName: "validateFingerprintStability"
+  },
+  {
+    schemaPath: "schemas/insights-refresh-request.schema.json",
+    outputPath: "public/generated/validate-insights-refresh-request.js",
+    exportName: "validateInsightsRefreshRequest"
+  },
+  {
+    schemaPath: "schemas/insights-refresh-response.schema.json",
+    outputPath: "public/generated/validate-insights-refresh-response.js",
+    exportName: "validateInsightsRefreshResponse"
   }
 ];
 

@@ -5,6 +5,8 @@ import { INFO_REASONS } from "./report-catalog.js";
 
 export const SAMPLE_LABEL = "This is a sample of visitors, not the whole web.";
 export const WINDOWS = [7, 30, 90];
+// Share-card paths (/insights/card/<id>.svg) and the cache keys a refresh purges. One list, so a new card is both.
+export const CARD_IDS = Object.keys(CARD_ART);
 const FLAGGED = (cls) => cls !== "likely_human";
 
 const pct = (n, d) => (d > 0 ? Math.round((1000 * n) / d) / 10 : 0);

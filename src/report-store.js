@@ -73,8 +73,10 @@ function rawLine(row) {
   });
 }
 
-// How many of the waiting rows go into one batch: halved until the aggregate cells plus the hour groups fit in
-// one D1 batch. Chosen before any R2 put, so every object written belongs to a chunk that commits its bookkeeping.
+// How many of the waiting rows go into one batch: halved until the aggregate cells, the hour groups and the
+// bookkeeping fit in one D1 batch. Bookkeeping is the conflict guard, the state mark, the ledger row, the
+// held-bytes update and one spare. Chosen before any R2 put, so every object written belongs to a chunk
+// that commits its bookkeeping.
 function chunkSize(rows) {
   let size = rows.length;
   for (;;) {
@@ -84,7 +86,7 @@ function chunkSize(rows) {
       aggregateRow(row, (d, dim, k) => cells.set(`${d}\u0000${dim}\u0000${k}`, 1));
       hours.add(row.received_at.slice(0, 13));
     }
-    if (cells.size + hours.size + 4 <= MAX_STATEMENTS || size === 1) return size;
+    if (cells.size + hours.size + 5 <= MAX_STATEMENTS || size === 1) return size;
     size = Math.max(1, Math.floor(size / 2));
   }
 }
@@ -98,7 +100,12 @@ function planChunk(env, part, cutoff, objects, day) {
     cells.set(id, (cells.get(id) || 0) + 1);
   };
   for (const row of part) aggregateRow(row, bump);
-  const statements = [];
+  // Takes the write lock, then aborts this batch if another compaction already aggregated one of these
+  // rows. NULL violates state.v NOT NULL, so the insert fails and the transaction rolls back instead of
+  // counting those reports again. When every selected row is still waiting, the insert matches nothing.
+  const statements = [env.REPORTS.prepare(
+    "INSERT INTO state (k, v) SELECT 'compaction_conflict', NULL WHERE EXISTS (SELECT 1 FROM reports WHERE rowid IN (SELECT value FROM json_each(?)) AND state <> 0)"
+  ).bind(JSON.stringify(part.map((row) => row.id)))];
   for (const [id, n] of cells) {
     const [d, dim, k] = id.split("\u0000");
     statements.push(env.REPORTS.prepare(
@@ -126,7 +133,10 @@ function planChunk(env, part, cutoff, objects, day) {
   return { statements, count: part.length, cells: cells.size, objects: objects.length };
 }
 
-export async function compactReports(env, now = new Date()) {
+// The budget state the scheduled job acts on: { skipped: "no-db" }, { skipped: "ledger-unreadable", mode: "off" },
+// or { mode }. The insights refresh endpoint reads the same state, so it stops writing exactly when the
+// scheduled job does.
+export async function readBudgetState(env, now = new Date()) {
   if (!env?.REPORTS) return { skipped: "no-db" };
   const usage = await readUsage(env, now);
   if (!usage) return { skipped: "ledger-unreadable", mode: "off" };
@@ -134,7 +144,13 @@ export async function compactReports(env, now = new Date()) {
   const month = await env.REPORTS.prepare("SELECT COALESCE(SUM(r2_puts), 0) AS puts FROM ledger WHERE period >= ?")
     .bind(monthStart).first();
   usage.monthClassA = month?.puts || 0;
-  const mode = computeMode(usage);
+  return { mode: computeMode(usage) };
+}
+
+export async function compactReports(env, now = new Date()) {
+  const budget = await readBudgetState(env, now);
+  if (budget.skipped) return budget;
+  const mode = budget.mode;
   if (mode === "off") return { mode };
 
   const cutoff = hourStart(now).toISOString();
@@ -179,6 +195,12 @@ export async function compactReports(env, now = new Date()) {
     total.cells += plan.cells;
     if (waiting.length < CHUNK && part.length === waiting.length) break;
   }
+  // Eight batches is the cap. Rows from before this hour that are still waiting stay for the next run,
+  // and the caller must not treat the report as caught up.
+  const leftover = await env.REPORTS.prepare(
+    "SELECT 1 AS pending FROM reports WHERE state = 0 AND received_at < ? LIMIT 1"
+  ).bind(cutoff).first();
+  total.pending = Boolean(leftover);
   return total;
 }
 

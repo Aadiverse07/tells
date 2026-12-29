@@ -1,0 +1,191 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tells.blowhorn.ai/schemas/v1/insights-refresh-response.schema.json",
+  "title": "Insights refresh response",
+  "description": "Body of POST /api/insights/refresh. Status only: whether the call rebuilt the stored snapshots, why it skipped, and the built_at time of each window. It never includes cards, aggregates, or any other report contents. The Worker validates a response against this schema before sending it, and the freshness workflow validates the body it receives.",
+  "$defs": {
+    "windows": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "window",
+          "built_at"
+        ],
+        "properties": {
+          "window": {
+            "description": "One of the insights windows, in days.",
+            "enum": [
+              7,
+              30,
+              90
+            ]
+          },
+          "built_at": {
+            "description": "When that window's snapshot was stored, UTC, from Date.toISOString().",
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+          }
+        }
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "description": "Every window was rebuilt.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ok",
+        "rebuilt",
+        "skipped",
+        "windows"
+      ],
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "rebuilt": {
+          "const": true
+        },
+        "skipped": {
+          "type": "null"
+        },
+        "windows": {
+          "description": "Windows 7, 30 and 90, each exactly once.",
+          "allOf": [
+            {
+              "$ref": "#/$defs/windows"
+            },
+            {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3
+            },
+            {
+              "type": "array",
+              "contains": {
+                "type": "object",
+                "required": ["window"],
+                "properties": { "window": { "const": 7 } }
+              }
+            },
+            {
+              "type": "array",
+              "contains": {
+                "type": "object",
+                "required": ["window"],
+                "properties": { "window": { "const": 30 } }
+              }
+            },
+            {
+              "type": "array",
+              "contains": {
+                "type": "object",
+                "required": ["window"],
+                "properties": { "window": { "const": 90 } }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "description": "The stored build is inside the scheduled six-hour refresh window, so nothing was written. Cached copies are still purged. The caller checks the live report afterwards.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ok",
+        "rebuilt",
+        "skipped",
+        "windows"
+      ],
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "rebuilt": {
+          "const": false
+        },
+        "skipped": {
+          "const": "fresh"
+        },
+        "windows": {
+          "$ref": "#/$defs/windows"
+        }
+      }
+    },
+    {
+      "description": "There is no reports database, so there is nothing to rebuild.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ok",
+        "rebuilt",
+        "skipped",
+        "windows"
+      ],
+      "properties": {
+        "ok": {
+          "const": false
+        },
+        "rebuilt": {
+          "const": false
+        },
+        "skipped": {
+          "const": "no-db"
+        },
+        "windows": {
+          "type": "array",
+          "maxItems": 0
+        }
+      }
+    },
+    {
+      "description": "Writes are stopped by the budget (mode off, or the usage ledger cannot be read), so nothing was rebuilt.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ok",
+        "rebuilt",
+        "skipped",
+        "windows"
+      ],
+      "properties": {
+        "ok": {
+          "const": false
+        },
+        "rebuilt": {
+          "const": false
+        },
+        "skipped": {
+          "const": "budget-off"
+        },
+        "windows": {
+          "$ref": "#/$defs/windows"
+        }
+      }
+    },
+    {
+      "description": "The call was refused or failed before a rebuild. No snapshot times, so a refusal does not reveal stored data.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ok",
+        "error"
+      ],
+      "properties": {
+        "ok": {
+          "const": false
+        },
+        "error": {
+          "description": "Why the call was refused or failed. Length is capped so a bug cannot echo a report.",
+          "type": "string",
+          "pattern": "^[\\s\\S]{1,200}$"
+        }
+      }
+    }
+  ]
+}
