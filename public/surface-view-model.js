@@ -1,5 +1,5 @@
 import { PARTIAL_PROBE_NOTE } from "./collect-extensions.js";
-import { buildExtensionInsights } from "./extension-insights.js";
+import { buildExtensionInsights, namedExtensions } from "./extension-insights.js";
 import { bool, formatBytes, formatMs } from "./utils.js";
 
 export function buildSurfaceSummary(report) {
@@ -148,7 +148,11 @@ export function buildExtensionProbeSummary(report) {
   const detected = Array.isArray(extensions.detected)
     ? extensions.detected
     : results.filter((item) => item?.detected);
-  const inconclusive = inconclusiveRows(extensions, results);
+  const named = namedExtensions(extensions);
+  // A product a page marker already named is not also listed as inconclusive.
+  const seenOnPage = new Set(named.filter((row) => row.via !== "file").map((row) => row.name.toLowerCase()));
+  const inconclusive = inconclusiveRows(extensions, results)
+    .filter((row) => !seenOnPage.has(String(row?.name || "").toLowerCase()));
   const insights = Array.isArray(extensions.insights) && extensions.insights.length
     ? extensions.insights
     : buildExtensionInsights(extensions);
@@ -158,6 +162,8 @@ export function buildExtensionProbeSummary(report) {
     detectedCount: extensions.detectedCount ?? detected.length,
     results,
     detected,
+    named,
+    markersChecked: extensions.markers?.checked || 0,
     inconclusive,
     browserFamily: extensions.browserFamily || null,
     idProbing: extensions.idProbing || null,

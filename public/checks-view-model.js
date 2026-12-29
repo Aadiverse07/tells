@@ -1,4 +1,4 @@
-import { buildExtensionInsights, extensionMethodLabel } from "./extension-insights.js";
+import { buildExtensionInsights, extensionMethodLabel, namedExtensions } from "./extension-insights.js";
 import { STABILITY_SURFACES } from "./fingerprint-stability.js";
 import { DNS_RESOLVER_STATUSES } from "./dns-resolver-status.js";
 import { INTERACTION_CHECK_IDS } from "./interaction-checks.js";
@@ -373,11 +373,14 @@ function extensionSurfaceSummary(extensions) {
   const method = extensionMethodLabel(extensions.method);
   const found = Number.isInteger(extensions.detectedCount) ? extensions.detectedCount : 0;
   const checked = Number.isInteger(extensions.checked) ? extensions.checked : 0;
-  const count = `${found} of ${checked} named extensions visible`;
+  const fromPage = namedExtensions(extensions).filter((row) => row.via !== "file").length;
+  const pageCount = `${fromPage} named ${fromPage === 1 ? "extension" : "extensions"} seen from page markers`;
+  const count = `${found} of ${checked} named extensions visible${fromPage ? `, plus ${pageCount}` : ""}`;
   const insights = Array.isArray(extensions.insights) && extensions.insights.length
     ? extensions.insights
     : buildExtensionInsights(extensions);
   if (extensions.idProbing === "unsupported") {
+    if (fromPage) return `${method}: ${pageCount}.`;
     const browser = insights.find((item) => item.id === "safari_unsupported" || item.id === "firefox_unsupported");
     const line = browser ? firstSentence(browser.text) : "Extension ids are not probed in this browser.";
     return `${method}: ${line}`;

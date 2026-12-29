@@ -3,6 +3,7 @@
 // a timeout, or a probe that never started is inconclusive, not proof of absence.
 // Nothing in this module changes the score.
 
+import { collectExtensionMarkers } from "./collect-extension-markers.js";
 import { buildExtensionInsights } from "./extension-insights.js";
 import { EXTENSION_PROBE_CATALOG } from "./generated/extension-probes.js";
 
@@ -386,6 +387,7 @@ function limitationLines(selection, budgetSkipped) {
   const lines = [];
   if (selection.reason) lines.push(selection.reason);
   lines.push("Disabled extensions are invisible to these probes.");
+  lines.push("Page markers only show extensions that change this page. An absent marker is not proof the extension is absent, and any script can leave the same marker.");
   lines.push("A resource that does not load is not proof the extension is absent. The path may have changed, the matches list may exclude this site, the extension may use use_dynamic_url, or the page content security policy may block the request.");
   if (budgetSkipped > 0) {
     lines.push(`${budgetSkipped} probes were not started because the time budget ran out. A probe that was not started is not a result.`);
@@ -399,6 +401,8 @@ export async function collectExtensions(env = globalThis, catalog = EXTENSION_PR
     userAgent: nav.userAgent || "",
     userAgentData: nav.userAgentData || null
   });
+  // Started here so its wait for late content scripts overlaps the id probes.
+  const markerPass = collectExtensionMarkers(env);
   const hooks = env?.probeHooks || {};
   let rawResults = [];
   let budgetSkipped = 0;
@@ -451,6 +455,7 @@ export async function collectExtensions(env = globalThis, catalog = EXTENSION_PR
     detected,
     inconclusive,
     idFree,
+    markers: await markerPass,
     limitations: limitationLines(selection, budgetSkipped),
     note: PARTIAL_PROBE_NOTE
   };

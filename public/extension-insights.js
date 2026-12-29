@@ -23,6 +23,7 @@ const INSIGHT_ORDER = [
   "safari_unsupported",
   "firefox_unsupported",
   "id_free_pass",
+  "page_markers",
   "partial_probe"
 ];
 
@@ -34,15 +35,36 @@ export function extensionMethodLabel(method) {
   return "Extension probe";
 }
 
+// Every named extension once, whichever way it was seen: a file that loaded, a page marker, or a
+// wallet that announced itself. via is the strongest evidence for that name.
+export function namedExtensions(extensions) {
+  const source = extensions && typeof extensions === "object" && !Array.isArray(extensions) ? extensions : {};
+  const files = Array.isArray(source.detected)
+    ? source.detected
+    : (Array.isArray(source.results) ? source.results : []).filter((row) => row?.detected);
+  const markers = Array.isArray(source.markers?.detected) ? source.markers.detected : [];
+  const wallets = Array.isArray(source.markers?.wallets) ? source.markers.wallets : [];
+  const named = new Map();
+  const add = (row, via) => {
+    const key = String(row?.name || "").toLowerCase();
+    if (key && !named.has(key)) named.set(key, { ...row, via });
+  };
+  for (const row of files) add(row, "file");
+  for (const row of markers) add(row, "marker");
+  for (const row of wallets) add({ ...row, category: "wallet" }, "announcement");
+  return [...named.values()];
+}
+
 export function buildExtensionInsights(extensions) {
   const source = extensions && typeof extensions === "object" && !Array.isArray(extensions) ? extensions : {};
   const lines = new Map();
   const found = namedFound(source);
+  const markersChecked = wholeNumber(source.markers?.checked);
   const checked = resourcesChecked(source);
   const skipped = wholeNumber(source.budgetSkipped);
   lines.set("count", {
     id: "count",
-    text: countSentence(found, checked, skipped)
+    text: countSentence(found, checked, skipped, markersChecked)
   });
 
   const categories = presentCategories(source);
@@ -85,6 +107,12 @@ export function buildExtensionInsights(extensions) {
       text: "The id-free pass looked for extension-scheme URLs and a content-blocker bait."
     });
   }
+  if (markersChecked > 0) {
+    lines.set("page_markers", {
+      id: "page_markers",
+      text: "The page-marker pass looked for marks that some extensions leave on every page, and asked wallets to announce themselves. It works in every browser. A script can leave the same mark, so a hit is a strong hint, not proof."
+    });
+  }
   lines.set("partial_probe", {
     id: "partial_probe",
     text: "This is a partial probe of a short public list, not a complete inventory. Misses are inconclusive: an extension may be disabled, use use_dynamic_url, have a drifted path, be blocked by a content security policy, or have timed out."
@@ -93,10 +121,11 @@ export function buildExtensionInsights(extensions) {
   return INSIGHT_ORDER.filter((id) => lines.has(id)).map((id) => lines.get(id));
 }
 
-function countSentence(found, checked, skipped) {
+function countSentence(found, checked, skipped, markersChecked) {
   const named = found === 1 ? "1 named extension" : `${found} named extensions`;
   const resources = checked === 1 ? "1 resource" : `${checked} resources`;
-  let text = `This run found ${named} from a short public list of well-known products, after checking ${resources}.`;
+  const markers = markersChecked > 0 ? ` and ${markersChecked} page ${markersChecked === 1 ? "marker" : "markers"}` : "";
+  let text = `This run found ${named} from a short public list of well-known products, after checking ${resources}${markers}.`;
   if (skipped > 0) {
     text += " Some probes did not start because the time budget ran out, and those are inconclusive.";
   }
@@ -111,6 +140,9 @@ function presentCategories(extensions) {
   for (const row of Array.isArray(extensions.detected) ? extensions.detected : []) {
     if (row?.category) found.add(row.category);
   }
+  for (const row of namedExtensions(extensions)) {
+    if (row.category) found.add(row.category);
+  }
   return found;
 }
 
@@ -118,11 +150,9 @@ function namedFound(extensions) {
   const fromResults = Array.isArray(extensions.results)
     ? extensions.results.filter((row) => row?.detected).length
     : 0;
-  const fromDetected = Array.isArray(extensions.detected) ? extensions.detected.length : 0;
-  if (Number.isInteger(extensions.detectedCount) && extensions.detectedCount >= 0) {
-    return Math.max(extensions.detectedCount, fromResults, fromDetected);
-  }
-  return Math.max(fromResults, fromDetected);
+  const named = namedExtensions(extensions);
+  const fromFiles = Math.max(wholeNumber(extensions.detectedCount), fromResults, named.filter((row) => row.via === "file").length);
+  return fromFiles + named.filter((row) => row.via !== "file").length;
 }
 
 function resourcesChecked(extensions) {

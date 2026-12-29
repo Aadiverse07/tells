@@ -107,7 +107,7 @@
         <code>schema_version</code> are not on the new scale.</p>
       <p>The check catalog,
         <a href="https://github.com/blowhorn-ai/tells/blob/master/schemas/check-catalog.json"><code>schemas/check-catalog.json</code></a>,
-        has <code>catalog_version</code>. <code>catalog_version</code> is 1.1.0.
+        has <code>catalog_version</code>. <code>catalog_version</code> is 1.1.1.
         It is the semver of that file. The file lists every check and every scored
         reason that already ships. <code>catalog_version</code> is not a field on
         <code>/api/report</code>. The
@@ -133,12 +133,22 @@
         invisible to an id probe. None of these hits change the score. A password
         manager, a translator, or a content blocker does not move a run toward
         <code>likely_bot</code>.</p>
+      <p>Every browser, Safari and Firefox included, also gets a page-marker pass.
+        Some extensions leave a mark on each page they run on: an attribute on
+        <code>html</code> or <code>body</code>, an element id, or a global. Tells
+        checks a short catalog of those marks
+        (<code>schemas/extension-markers.json</code>), each with a public source,
+        and names the extension when it finds one. It also asks crypto wallets to
+        announce themselves (EIP-6963), which needs no catalog: the wallet gives its
+        own name, so the report labels it self-reported. An extension that does not
+        change this page leaves no mark, and any script can leave the same mark, so
+        a hit is a strong hint, not proof. None of this changes the score.</p>
       <p>The report and the JSON export (Download JSON and Copy JSON, the same
         <code>POST /api/report</code> body) include these fields under
         <code>client.surfaces.extensions</code>
         (<code>schemas/extension-discovery.schema.json</code>): the probe catalog
         version, the method, timeouts and budget, each result's category,
-        inconclusive rows, and plain-language insights. Stored catalog rows still
+        inconclusive rows, page markers and announced wallets, and plain-language insights. Stored catalog rows still
         omit probe hits, including names, ids, URLs, categories, and insight text
         (issue 106).</p>
     </section>
