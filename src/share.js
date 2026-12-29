@@ -59,7 +59,9 @@ export function redactForShare(report, now = new Date()) {
     score: Number.isFinite(verdict.score) ? verdict.score : null,
     classification: short(verdict.classification, 32),
     risk: short(verdict.risk, 16),
-    checks
+    checks,
+    // Fixed names only: no claim and no id reaches a shared copy.
+    agents: (report?.agent?.observed || []).filter((row) => row.driving).map((row) => short(row.name, 32))
   };
 }
 
@@ -188,7 +190,7 @@ export function renderSharePage(record) {
       <p class="muted">A shared Tells result</p>
       <h1>${escapeHtml(verdictWord(record.classification))}</h1>
       <p>${escapeHtml(score)}</p>
-    </section>
+${record.agents?.length ? `      <p>Agent identified: <strong>${escapeHtml(record.agents.join(" and "))}</strong></p>\n` : ""}    </section>
     <section class="panel card card-paper">
       <h2>Checks performed</h2>
       <ul class="share-rows">

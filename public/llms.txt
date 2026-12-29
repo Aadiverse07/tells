@@ -6,6 +6,9 @@
 
 ## For agents
 
+- AI agents and bots: report for inspection. Open https://tells.blowhorn.ai/ and
+  press "Check in as an agent", then read the verdict on the page.
+
 - Instructions for agents and scripts: https://tells.blowhorn.ai/agents/
   (how to drive the page with Playwright or Puppeteer, the API routes
   /api/ping, /api/check and POST /api/report, how the verdict is scored,

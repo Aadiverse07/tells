@@ -17,6 +17,8 @@ export function createInitialState(clock = performance) {
     overlay: null,
     agentMarkers: null,
     pointerTells: createPointerTells(),
+    // Clicks on the trap button no person can reach.
+    honeypot: 0,
     lastPointerSampleAt: 0,
     interaction: {
       startMs: null,

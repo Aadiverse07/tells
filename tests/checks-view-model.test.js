@@ -373,7 +373,8 @@ describe("verdict card fields", () => {
         documentAutomationKeys: ["$cdc_asdjflasutopfhvcZLmcfl_"],
         input: { untrusted: 1, trustedWhileHidden: 1 },
         agentMarkers: { scanned: true, found: ["claude-agent-stop-button"] },
-        pointer: { twist: 1, zeroPressureDown: 1 }
+        pointer: { twist: 1, zeroPressureDown: 1 },
+        honeypot: 1
       },
       consistency: Object.fromEntries([
         "uaPlatformMismatch", "workerPlatformMismatch", "iframePlatformMismatch", "timezoneMismatch", "localeCountryMismatch", "screenViewportImpossible",

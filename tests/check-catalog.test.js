@@ -163,6 +163,7 @@ const triggers = {
   takeover_overlay: () => reason({}, quietClient({ surfaces: { takeoverOverlay: { scanned: true, candidates: [{ tag: "div", position: "fixed", coverageWidth: 1, coverageHeight: 1, hitTestBlocked: true, addedAfterLoad: true, extensionUrl: true, pageOwn: false, t: 1200 }] } } }), "takeover_overlay"),
   agent_page_markers: () => reason({}, quietClient({ tells: { agentMarkers: { scanned: true, found: ["claude-agent-glow-border"] } } }), "agent_page_markers"),
   pointer_twist: () => reason({}, quietClient({ tells: { pointer: { twist: 2, zeroPressureDown: 0 } } }), "pointer_twist"),
+  honeypot_triggered: () => reason({}, quietClient({ tells: { honeypot: 1 } }), "honeypot_triggered"),
   pointer_zero_pressure: () => reason({}, quietClient({ tells: { pointer: { twist: 0, zeroPressureDown: 1 } } }), "pointer_zero_pressure"),
   request_client_ua_mismatch: () => reason({}, quietClient({ consistency: { userAgentMismatch: { requestUserAgent: "a", browserUserAgent: "b" } } }), "request_client_ua_mismatch"),
   accept_language_mismatch: () => reason({}, quietClient({ consistency: { acceptLanguageMismatch: { requestLanguages: ["de"], browserLanguages: ["en"] } } }), "accept_language_mismatch"),

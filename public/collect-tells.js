@@ -25,7 +25,10 @@ export function collectTells(state) {
     input: summarizeInput(inputEvents(state)),
     // Counts only: pointer events with a twist, and primary-button mouse presses with zero pressure.
     pointer: { ...state.pointerTells },
-    agentMarkers: collectAgentMarkers(state.agentMarkers)
+    agentMarkers: collectAgentMarkers(state.agentMarkers),
+    honeypot: state.honeypot,
+    // What a visiting agent typed about itself at check-in. A claim, never scored.
+    declared: globalThis.document?.getElementById?.("agentName")?.value.slice(0, 64) || null
   };
 }
 

@@ -13,6 +13,7 @@
     "score": { "type": ["number", "null"] },
     "classification": { "type": ["string", "null"], "maxLength": 32 },
     "risk": { "type": ["string", "null"], "maxLength": 16 },
+    "agents": { "type": "array", "items": { "enum": ["Claude in Chrome", "Muse"] }, "description": "Browser agents observed driving the run, by fixed name. Absent in records made before issue #224." },
     "checks": {
       "type": "array",
       "items": {

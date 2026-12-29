@@ -79,7 +79,7 @@
       <p>When several findings match one check, the row shows the worst severity.
         How many points each finding subtracts is in the
         <a href="/checks/">check guide</a>, one page per check, and in the catalog linked below.</p>
-      <p>Three readings each decide a <code>likely_bot</code> verdict on their own, because no
+      <p>Four readings each decide a <code>likely_bot</code> verdict on their own, because no
         person produces them: the page traces the Claude in Chrome or Muse extension leaves while it works
         in a tab (fixed element ids that some versions expose, and for version 1.0.125, which hides
         its overlays in a closed shadow root, the bare shadow host element it appends to the page,
@@ -87,7 +87,10 @@
         trace removed before scoring still counts), a trusted mouse event with a nonzero twist, and a trusted mouse press with zero
         pressure in Chromium, as raw DevTools protocol input sends. A real mouse or trackpad reports
         0.5. Touch, pen, keyboard activation, Firefox and Safari are not judged. The report keeps
-        two counts for the pointer readings, never the events.</p>
+        two counts for the pointer readings, never the events. The fourth
+        is a click on a trap button that no person can reach: off screen, out of the tab order and
+        hidden from screen readers. When one of these appears after a verdict, the page runs the
+        inspection again on its own, so one visit can post two runs.</p>
       <p>The page cannot see a debugger attach itself. It sees only what the controller does, so a
         controller that adds no page elements and sends pressure and twist like a real mouse is not
         caught. A pass is not proof that nobody is driving the browser.</p>
@@ -126,7 +129,7 @@
         <code>schema_version</code> are not on the new scale.</p>
       <p>The check catalog,
         <a href="https://github.com/blowhorn-ai/tells/blob/master/schemas/check-catalog.json"><code>schemas/check-catalog.json</code></a>,
-        has <code>catalog_version</code>. <code>catalog_version</code> is 1.2.0.
+        has <code>catalog_version</code>. <code>catalog_version</code> is 1.3.0.
         It is the semver of that file. The file lists every check and every scored
         reason that already ships. <code>catalog_version</code> is not a field on
         <code>/api/report</code>. The
@@ -167,7 +170,7 @@
         <code>client.surfaces.extensions</code>
         (<code>schemas/extension-discovery.schema.json</code>): the probe catalog
         version, the method, timeouts and budget, each result's category,
-        inconclusive rows, page markers and announced wallets, and plain-language insights. Stored catalog rows
+        inconclusive rows, page markers and announced wallets, and plain-language insights. Apart from naming a detected browser agent (and what an agent claims about itself), stored catalog rows
         omit probe hits, including names, ids, URLs, categories, and insight text
         (issue 106).</p>
       <p>The one trace is a daily total. When a run is stored, each product found

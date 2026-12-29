@@ -1,7 +1,8 @@
 // The reports catalog: a redacted record of each visitor report, kept so the checks can be reported on later.
 // Redaction is an allow list. Nothing is copied that is not named here: no IP address, no headers, no WebRTC
 // candidates, no fingerprint values, no URLs and no referrer. Extension discovery is not named here either:
-// no product names, ids, URLs, categories, insight text, or scheme URLs. The one trace is the daily counters
+// no product names, ids, URLs, categories, insight text, or scheme URLs. The exception is a browser agent
+// (src/agent-identity.js): the row names it, because identifying agents is what the test is for. Otherwise the one trace is the daily counters
 // that persistReport adds to agg_counts (src/extension-counts.js): catalog product ids and a run count, no row.
 
 import catalog from "../schemas/check-catalog.json" with { type: "json" };
@@ -100,14 +101,16 @@ export function redactReport(report, runId, now = new Date()) {
     os_family: osFamily(server.userAgent),
     country: typeof server.cf?.country === "string" ? server.cf.country.slice(0, 2).toUpperCase() : null,
     asn_class: asnClass(server),
-    interaction_completed: report?.client?.interaction?.task?.completed === true ? 1 : 0
+    interaction_completed: report?.client?.interaction?.task?.completed === true ? 1 : 0,
+    // Built by the Worker from fixed names, plus bounded claims. The one place an extension is named on a row.
+    agent: report?.agent ? JSON.stringify(report.agent) : null
   };
 }
 
 const COLUMNS = [
   "run_id", "received_at", "received_day", "expires_at", "schema_version", "catalog_version", "score",
   "classification", "risk", "reasons", "detections", "ua_family", "os_family", "country", "asn_class",
-  "interaction_completed"
+  "interaction_completed", "agent"
 ];
 
 function dayOf(now) {
