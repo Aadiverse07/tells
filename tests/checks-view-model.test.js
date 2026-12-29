@@ -124,11 +124,13 @@ describe("Managed bot score and TLS fingerprint", () => {
     expect(validateBotManagement({ available: true, score: 99 })).toBe(false);
   });
 
-  it("shows both rows as not available for placeholder data", () => {
-    const server = { cloudflareBotManagement: normalizeCloudflareBotManagement(placeholderBotManagement) };
-    const rows = byName(buildCheckRows(report({ server })));
-    expect(rows["Managed bot score"]).toMatchObject({ status: "na", label: "Not available", result: "Bot Management not active" });
-    expect(rows["TLS fingerprint"]).toMatchObject({ status: "na", label: "Not available", result: "no JA4 or JA3 fingerprint" });
+  it("leaves both rows out when Bot Management is absent, as on the production zone", () => {
+    for (const bot of [normalizeCloudflareBotManagement(placeholderBotManagement), normalizeCloudflareBotManagement(undefined), undefined]) {
+      const rows = byName(buildCheckRows(report({ server: { cloudflareBotManagement: bot } })));
+      expect(rows["Managed bot score"]).toBeUndefined();
+      expect(rows["TLS fingerprint"]).toBeUndefined();
+      expect(rows["Request profile"]).toBeDefined();
+    }
   });
 
   it("passes and fails with real data as before", () => {
@@ -369,7 +371,9 @@ describe("verdict card fields", () => {
         webdriver: { definedOn: "navigator" },
         nativeFunctions: { functionToString: false },
         documentAutomationKeys: ["$cdc_asdjflasutopfhvcZLmcfl_"],
-        input: { untrusted: 1, trustedWhileHidden: 1 }
+        input: { untrusted: 1, trustedWhileHidden: 1 },
+        agentMarkers: { scanned: true, found: ["claude-agent-stop-button"] },
+        pointer: { twist: 1, zeroPressureDown: 1 }
       },
       consistency: Object.fromEntries([
         "uaPlatformMismatch", "workerPlatformMismatch", "iframePlatformMismatch", "timezoneMismatch", "localeCountryMismatch", "screenViewportImpossible",
@@ -484,8 +488,8 @@ describe("verdict card fields", () => {
   it("says in a sentence why a check did not run, and keeps the short reason as result", () => {
     const rows = byName(buildCheckRows(report({ client: null, server: { ipIntel: { enabled: false }, cloudflareBotManagement: { available: false } } })));
     expect(rows["VPN / proxy / Tor intelligence"]).toMatchObject({ status: "na", summary: "IP reputation lookup is off", result: "lookup off" });
-    expect(rows["Managed bot score"]).toMatchObject({ status: "na", summary: "Cloudflare bot score not available", result: "Bot Management not active" });
-    expect(rows["TLS fingerprint"]).toMatchObject({ status: "na", summary: "TLS fingerprint not available" });
+    expect(rows["Managed bot score"]).toBeUndefined();
+    expect(rows["TLS fingerprint"]).toBeUndefined();
     expect(rows["Browser data"]).toMatchObject({ status: "na", summary: "Not collected in this run", result: "not collected" });
     expect(rows["Interaction"]).toMatchObject({ status: "na", summary: "Interaction test not taken", result: "not taken" });
   });

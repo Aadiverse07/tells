@@ -1,3 +1,5 @@
+import { createPointerTells } from "./pointer-tells.js";
+
 export function createInitialState(clock = performance) {
   return {
     startedAt: clock.now(),
@@ -13,6 +15,8 @@ export function createInitialState(clock = performance) {
     },
     geometry: { samples: [], dropped: 0 },
     overlay: null,
+    agentMarkers: null,
+    pointerTells: createPointerTells(),
     lastPointerSampleAt: 0,
     interaction: {
       startMs: null,

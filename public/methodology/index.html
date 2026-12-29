@@ -74,10 +74,29 @@
         <li><strong>Warning</strong> (<code>warn</code>): a medium or low severity finding matched.</li>
         <li><strong>Fail:</strong> a high severity finding matched.</li>
         <li><strong>Not available:</strong> the readings never arrived. That is a gap in coverage, not a failure.</li>
+        <li><strong>Not shown:</strong> a check that can never run here has no row and is not counted. The Managed bot score and TLS fingerprint rows need Cloudflare Bot Management, an add-on the production zone does not have, so they appear only where it is present.</li>
       </ul>
       <p>When several findings match one check, the row shows the worst severity.
         How many points each finding subtracts is in the
         <a href="/checks/">check guide</a>, one page per check, and in the catalog linked below.</p>
+      <p>Three readings each decide a <code>likely_bot</code> verdict on their own, because no
+        person produces them: the page traces the Claude in Chrome extension leaves while it works
+        in a tab (fixed element ids that some versions expose, and for version 1.0.125, which hides
+        its overlays in a closed shadow root, the bare shadow host element it appends to the page,
+        which has no attributes and renders with display contents; both watched from page load, so a
+        trace removed before scoring still counts), a trusted mouse event with a nonzero twist, and a trusted mouse press with zero
+        pressure in Chromium, as raw DevTools protocol input sends. A real mouse or trackpad reports
+        0.5. Touch, pen, keyboard activation, Firefox and Safari are not judged. The report keeps
+        two counts for the pointer readings, never the events.</p>
+      <p>The page cannot see a debugger attach itself. It sees only what the controller does, so a
+        controller that adds no page elements and sends pressure and twist like a real mouse is not
+        caught. A pass is not proof that nobody is driving the browser.</p>
+      <p>The shadow host reading depends on the extension's current markup, not on anything
+        the extension promises. A release that gives the host an attribute, class or id, or stops
+        using display contents, stops matching, so the reading is re-checked against each
+        release. Ordinary extensions that use a closed shadow root carry a custom tag name, an id,
+        a class or a style attribute and do not match. The report keeps a count of hosts, never page
+        or visitor text.</p>
     </section>
 
     <section class="panel card card-stamp">
@@ -87,8 +106,8 @@
         browser sends is not the verdict. The Worker derives the behaviour score, the
         interaction checks, and the fingerprint classes again, and the verdict uses
         those derived values.</p>
-      <p><code>GET /api/check</code> scores the request alone: headers, IP reputation, TLS,
-        and managed bot signals. It does not use browser readings.
+      <p><code>GET /api/check</code> scores the request alone: headers, IP reputation and TLS,
+        plus managed bot signals where Cloudflare Bot Management is present. It does not use browser readings.
         <code>POST /api/report</code> scores the posted readings together with that request.
         <code>schema_version</code> is on the success body of <code>GET /api/check</code> and
         <code>POST /api/report</code>. An error body is not that document. Download JSON and
@@ -107,7 +126,7 @@
         <code>schema_version</code> are not on the new scale.</p>
       <p>The check catalog,
         <a href="https://github.com/blowhorn-ai/tells/blob/master/schemas/check-catalog.json"><code>schemas/check-catalog.json</code></a>,
-        has <code>catalog_version</code>. <code>catalog_version</code> is 1.1.1.
+        has <code>catalog_version</code>. <code>catalog_version</code> is 1.2.0.
         It is the semver of that file. The file lists every check and every scored
         reason that already ships. <code>catalog_version</code> is not a field on
         <code>/api/report</code>. The

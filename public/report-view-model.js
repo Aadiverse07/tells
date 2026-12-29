@@ -37,6 +37,13 @@ export function buildNetworkIdentitySummary(report) {
   const raw = ipIntel.raw || {};
   const bot = server.cloudflareBotManagement || {};
 
+  // Both fields come only from Cloudflare Bot Management. Without the add-on they can never be read, so
+  // the rows are left out rather than shown as n/a.
+  const botRows = bot.available ? {
+    "Managed bot": `score=${bot.score ?? "n/a"} verified=${bool(bot.verifiedBot)} js=${bot.jsDetection?.passed === true ? "passed" : "not passed"}`,
+    "TLS fingerprint": formatList([bot.ja4, bot.ja3Hash, cf.tlsClientExtensionsSha1].filter(Boolean), "n/a")
+  } : {};
+
   return {
     "Request IP": server.ip || "n/a",
     Location: formatLocation(cf, raw.location, normalized),
@@ -47,8 +54,7 @@ export function buildNetworkIdentitySummary(report) {
     "Datacenter heuristic": server.datacenterHeuristic?.isLikelyDatacenter === true ? `matched ${server.datacenterHeuristic.matchedPattern || "pattern"}` : "not matched",
     "Cloudflare edge": formatList([cf.colo, cf.httpProtocol, cf.tlsVersion].filter(Boolean), "n/a"),
     "Edge latency": formatEdgeLatency(report),
-    "Managed bot": bot.available ? `score=${bot.score ?? "n/a"} verified=${bool(bot.verifiedBot)} js=${bot.jsDetection?.passed === true ? "passed" : "not passed"}` : "n/a",
-    "TLS fingerprint": formatList([bot.ja4, bot.ja3Hash, cf.tlsClientExtensionsSha1].filter(Boolean), "n/a"),
+    ...botRows,
     "IP intel lookup": ipIntel.enabled ? `${ipIntel.provider || "active"} status=${ipIntel.status ?? "n/a"} ${formatMs(ipIntel.elapsedMs)}${ipIntelShortfall(ipIntel)}` : "disabled"
   };
 }

@@ -1,6 +1,7 @@
 // Tells Blowhorn's own release checks look for: what a remote-controlled Chrome gives away
 // that the generic fingerprint collectors do not read.
 
+import { collectAgentMarkers } from "./agent-markers.js";
 import { inputEvents } from "./runtime.js";
 
 export const AUTOMATION_GLOBAL_PATTERN = /^(cdc_|\$cdc_|__playwright|__pw_|__pwInitScripts|__puppeteer|_selenium|callSelenium|__webdriver|__driver|__fxdriver|__nightmare|_phantom|__\$webdriverAsyncExecutor|__lastWatirAlert|__chromiumoxide|__rod|__headless)/i;
@@ -21,7 +22,10 @@ export function collectTells(state) {
     prototypeLies: { page: probePrototypeLies(navigator) },
     documentAutomationKeys: matchAutomationGlobals(Object.keys(document)),
     chromeMajor: chromeMajor(navigator.userAgent),
-    input: summarizeInput(inputEvents(state))
+    input: summarizeInput(inputEvents(state)),
+    // Counts only: pointer events with a twist, and primary-button mouse presses with zero pressure.
+    pointer: { ...state.pointerTells },
+    agentMarkers: collectAgentMarkers(state.agentMarkers)
   };
 }
 

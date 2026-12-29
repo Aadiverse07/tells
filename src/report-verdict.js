@@ -1,5 +1,7 @@
 import { assessBehaviorEvidence } from "../public/behavior-score.js";
+import { classifyAgentMarkers, describeAgentMarkers } from "../public/agent-markers.js";
 import { prototypeLieMismatches } from "../public/collect-tells.js";
+import { classifyPointerTells } from "../public/pointer-tells.js";
 import { classifyStability } from "../public/fingerprint-stability.js";
 import { validateFingerprintStability } from "../public/generated/validate-fingerprint-stability.js";
 import { validateInteractionReport } from "../public/generated/validate-interaction-report.js";
@@ -68,6 +70,9 @@ export const REASON_IDS = Object.freeze([
   "infobar_band",
   "infobar_appeared",
   "takeover_overlay",
+  "agent_page_markers",
+  "pointer_twist",
+  "pointer_zero_pressure",
   "ua_platform_mismatch",
   "worker_platform_mismatch",
   "iframe_platform_mismatch",
@@ -232,7 +237,10 @@ export const DECISIVE_REASON_IDS = new Set([
   "document_automation_keys",
   "webdriver_own_property",
   "webdriver_getter_patched",
-  "synthetic_input"
+  "synthetic_input",
+  "agent_page_markers",
+  "pointer_twist",
+  "pointer_zero_pressure"
 ]);
 
 // Several reasons measure the same underlying fact, so their points stack. Each group below can
@@ -260,7 +268,9 @@ export function assessCoverage(report, behavior, interaction) {
   const client = report.client || {};
   const checks = {
     ip_intelligence: Boolean(server.ipIntel?.normalized),
-    managed_bot_score: server.cloudflareBotManagement?.available === true,
+    // A check that can never run on this zone is not part of the count, so it is neither checked nor
+    // listed as not run. It joins only when Cloudflare Bot Management supplies the field.
+    ...(server.cloudflareBotManagement?.available === true ? { managed_bot_score: true } : {}),
     webrtc: Array.isArray(client.network?.webrtc?.publicIps),
     dns_resolver: DNS_RESOLVER_STATUSES.includes(client.consistency?.dnsResolver?.status),
     behavior: Boolean(client.behavior) && behavior != null && !isNoInputRun(behavior.summary),
@@ -706,6 +716,25 @@ export function scoreRemoteControlTells(client, { isMobileBrowser = false } = {}
   }
   if (!isMobileBrowser) scoreInfobarBand(client, penalize);
   scoreTakeoverOverlay(client, penalize);
+  scoreAgentControl(client, penalize);
+}
+
+// Three readings of a browser under an agent's control, each decisive. The page cannot see a debugger
+// attach itself, only what the controller does: the elements its extension adds to the page, a twist the
+// extension stamps on its pointer events, and a press with no pressure that raw CDP input produces.
+export function scoreAgentControl(client, penalize) {
+  const tells = client?.tells || {};
+  const markers = classifyAgentMarkers(tells.agentMarkers);
+  if (markers) {
+    penalize(35, "agent_page_markers", "high", `The Claude in Chrome agent's own page elements were found (${describeAgentMarkers(markers)}). Its extension adds them while it works in a tab.`, markers);
+  }
+  const pointer = classifyPointerTells(tells.pointer, client?.browser?.userAgent);
+  if (pointer?.twist) {
+    penalize(35, "pointer_twist", "high", "Trusted mouse events carried a nonzero twist, which a mouse never reports and a browser agent's extension stamps on the pointer events it sends.", pointer);
+  }
+  if (pointer?.zeroPressureDown) {
+    penalize(35, "pointer_zero_pressure", "high", "A trusted mouse press reported zero pressure. A real mouse or trackpad in Chromium reports 0.5, and input sent over the DevTools protocol without a force value reports 0.", pointer);
+  }
 }
 
 // A foreign full-viewport overlay that blocks the hit test at the viewport center, as a
@@ -792,7 +821,7 @@ export function detectionMatrix(server, client) {
       { name: "Worker consistency", status: "checked", notes: "Cross-context browser consistency checks." },
       { name: "WebRTC network clues", status: "checked", notes: "Candidate and address consistency signals." },
       { name: "Latency", status: "checked", notes: "Browser-to-edge timing signals." },
-      { name: "Remote-control tells", status: "checked", notes: "Patched webdriver getters, replaced native functions, driver keys on document, script-generated or hidden-page input, zero-size windows, permission contradictions, Chrome infobars, and foreign full-viewport overlays." },
+      { name: "Remote-control tells", status: "checked", notes: "Patched webdriver getters, replaced native functions, driver keys on document, script-generated or hidden-page input, zero-size windows, permission contradictions, Chrome infobars, and foreign full-viewport overlays, a browser agent's page traces, and mouse presses with a twist or zero pressure that only a controller sends." },
       { name: "Behavioural classification", status: "checked", notes: "Pointer, key, scroll, focus, and timing activity." },
       { name: "Interaction", status: "checked", notes: "Start, type-in and Submit: click order and geometry, press length, key rhythm and dwell, focus and blur, tab visibility, and whether the value arrived as typed keys." }
     );
