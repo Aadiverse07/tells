@@ -487,3 +487,89 @@ test("a file read finishing closes a confirmation opened while the read was pend
   // Slot B's cycle leaves slot A closed and untouched.
   await expect(page.getByRole("button", { name: "Clear Report A" })).toHaveAttribute("aria-expanded", "false");
 });
+
+test("a reset while focus is on Confirm or Cancel moves focus to the trash button or textarea", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.pendingFileReads = [];
+    window.FileReader = class {
+      result = null;
+      onload = null;
+      abort() {}
+      readAsText(file) {
+        this.file = file;
+        window.pendingFileReads.push(this);
+      }
+      finish(text) {
+        this.result = text;
+        this.onload?.();
+      }
+    };
+  });
+
+  await page.goto("/compare/");
+
+  for (const slot of ["A", "B"]) {
+    const text = page.locator(`#text${slot}`);
+    const gooey = page.locator(`#gooeyDelete${slot}`);
+    const trigger = page.getByRole("button", { name: `Clear Report ${slot}` });
+    const confirm = page.getByRole("button", { name: `Confirm clearing Report ${slot}` });
+    const cancel = page.getByRole("button", { name: `Cancel clearing Report ${slot}` });
+    const fileInput = page.locator(`#file${slot}`);
+
+    let pending = await page.evaluate(() => window.pendingFileReads.length);
+    await fileInput.setInputFiles({
+      name: "report.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(human))
+    });
+    await expect.poll(() => page.evaluate(() => window.pendingFileReads.length)).toBe(pending + 1);
+    await page.evaluate(([index, value]) => window.pendingFileReads[index].finish(value), [pending, JSON.stringify(human)]);
+    await expect(text).toHaveValue(JSON.stringify(human));
+
+    // Pick a replacement file; while its read is pending, open the
+    // confirmation with Enter (focus moves to Cancel), then Shift+Tab to
+    // Confirm, and let the read finish. Finishing replaces the text and
+    // resets the confirmation while focus is on a pill.
+    pending = await page.evaluate(() => window.pendingFileReads.length);
+    await fileInput.setInputFiles({
+      name: "replacement.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(bot))
+    });
+    await expect.poll(() => page.evaluate(() => window.pendingFileReads.length)).toBe(pending + 1);
+
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await expect(cancel).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(confirm).toBeFocused();
+
+    await page.evaluate(([index, value]) => window.pendingFileReads[index].finish(value), [pending, JSON.stringify(bot)]);
+    await expect(text).toHaveValue(JSON.stringify(bot));
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    // The trash button is visible for the new report, so focus moves to it
+    // instead of staying on the now-hidden Confirm pill.
+    await expect(trigger).toBeFocused();
+
+    // Reopen (focus moves to Cancel), then empty the slot without focusing
+    // the textarea: the reset hides the trash button too, so focus moves
+    // to the textarea.
+    await page.keyboard.press("Enter");
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await expect(cancel).toBeFocused();
+    await page.evaluate((slotLetter) => {
+      const slotText = document.querySelector(`#text${slotLetter}`);
+      const slotFile = document.querySelector(`#file${slotLetter}`);
+      slotFile.value = "";
+      slotText.value = "";
+      slotText.dispatchEvent(new Event("input", { bubbles: true }));
+    }, slot);
+    await expect(gooey).toBeHidden();
+    await expect(text).toBeFocused();
+  }
+
+  // Slot B's cycle leaves slot A closed and untouched (A ends hidden, so
+  // query its trigger by CSS rather than by role).
+  await expect(page.locator("#gooeyDeleteA .gooey-trigger")).toHaveAttribute("aria-expanded", "false");
+});

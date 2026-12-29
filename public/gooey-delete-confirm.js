@@ -618,15 +618,25 @@
 
     // Reset straight to closed (no tween): the compare page hides the
     // control when its slot empties, and the next report in that slot must
-    // start with only the trash button. This only syncs the open state, so
-    // it never moves focus.
+    // start with only the trash button. Resetting only syncs the open
+    // state, so it never moves focus - except when focus is on Confirm or
+    // Cancel, which the reset hides: then move it to the trash button, or
+    // to the slot's textarea when the control itself is hidden (the
+    // compare page sets `hidden` before resetting, so it is already
+    // correct here).
     const resetClosed = () => {
+      const pillFocused =
+        document.activeElement === confirmBtn || document.activeElement === cancelBtn;
       pointerTogglePending = false;
       pressToggleAt = -Infinity;
       sim.live = { open: false, u: 1, fa: 0, fb: 0 };
       sim.pa = 0;
       sim.pb = 0;
       syncOpenState(false);
+      if (pillFocused) {
+        if (!root.hidden) triggerBtn.focus();
+        else root.closest('.compare-slot')?.querySelector('textarea')?.focus();
+      }
     };
     root._gooeyResetClosed = resetClosed;
 

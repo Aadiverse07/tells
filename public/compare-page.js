@@ -28,8 +28,9 @@ function syncGooey(slot) {
   // edits fire the input listener below, and the code that sets .value
   // directly (a finished file read, a confirmed clear) calls syncGooey
   // right after. This also covers the slot emptying, with or without a
-  // chosen file keeping the button visible. Resetting only syncs the
-  // control's open state, so focus stays where it is (e.g. the textarea).
+  // chosen file keeping the button visible. Resetting syncs the control's
+  // open state, so focus stays where it is (e.g. the textarea) unless it was
+  // on Confirm or Cancel (see _gooeyResetClosed).
   if (slot.lastText === null) slot.lastText = slot.text.value;
   else if (slot.lastText !== slot.text.value) {
     slot.lastText = slot.text.value;
