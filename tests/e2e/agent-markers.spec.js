@@ -92,3 +92,54 @@ test("a shadow host like the extension's working indicator decides the verdict, 
   expect(markerReasons(body)).toHaveLength(1);
   expect(body.verdict.classification).toBe("likely_bot");
 });
+
+for (const [when, early] of [["added after load", false], ["already there at boot", true]]) {
+  test(`the Muse overlay host ${when} decides the verdict`, async ({ page }) => {
+    const add = () => {
+      const host = document.createElement("czxej-jgewjs");
+      for (const [name, value] of [["all", "initial"], ["position", "fixed"], ["inset", "0"], ["width", "auto"], ["height", "auto"], ["margin", "0"], ["padding", "0"], ["z-index", "2147483647"], ["display", "block"], ["pointer-events", "none"]]) {
+        host.style.setProperty(name, value, "important");
+      }
+      host.setAttribute("popover", "manual");
+      host.attachShadow({ mode: "closed" });
+      document.documentElement.append(host);
+    };
+    if (early) {
+      await page.addInitScript(`document.addEventListener("readystatechange", () => (${add})(), { once: true })`);
+    }
+    const first = page.waitForResponse(isReport);
+    await page.goto("/");
+    let body = await (await first).json();
+    if (!early) {
+      await page.evaluate(add);
+      const second = page.waitForResponse(isReport);
+      await page.locator("#runBtn").click();
+      body = await (await second).json();
+    }
+    expect(body.client.tells.agentMarkers.found).toEqual(["muse-overlay-host"]);
+    expect(markerReasons(body)).toHaveLength(1);
+    expect(body.verdict.classification).toBe("likely_bot");
+  });
+}
+
+test("another extension's small widget with the same tag shape does not score", async ({ page }) => {
+  const first = page.waitForResponse(isReport);
+  await page.goto("/");
+  await first;
+  await page.evaluate(() => {
+    for (const tag of ["modal-dialog", "float-button"]) {
+      const widget = document.createElement(tag);
+      for (const [name, value] of [["position", "fixed"], ["right", "0"], ["bottom", "0"], ["width", "40px"], ["height", "40px"], ["z-index", "2147483647"]]) {
+        widget.style.setProperty(name, value, "important");
+      }
+      widget.setAttribute("popover", "manual");
+      widget.attachShadow({ mode: "closed" });
+      document.documentElement.append(widget);
+    }
+  });
+  const second = page.waitForResponse(isReport);
+  await page.locator("#runBtn").click();
+  const body = await (await second).json();
+  expect(body.client.tells.agentMarkers.found).toEqual([]);
+  expect(markerReasons(body)).toEqual([]);
+});

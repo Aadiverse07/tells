@@ -21,6 +21,15 @@
 //    appended <div> is the content-blocker bait, which has attributes and is removed at once, and no
 //    stylesheet here gives a div display contents.
 //
+// 3. The Muse overlay host. "Muse from Meta" 2.1.125 draws its overlay inside a closed shadow root
+//    on an element with a random five-letter, six-letter tag name, popover="manual" and an inline
+//    style that stretches it over the whole window at the highest z-index, appended to <html> or to an
+//    open dialog. No other attributes, no children. It carries no name, so the shape is the trace:
+//    THIS TRACE DEPENDS ON THE EXTENSION'S CURRENT MARKUP, like the one above. It is recorded as
+//    the fixed label "muse-overlay-host", never the random tag. The overlay can be injected before
+//    this page's script runs, so a host present at boot counts: the page never creates one. An
+//    installed but idle Muse leaves nothing a page can see.
+//
 // claude-static-indicator-container is the marker the extension shows in tabs it is NOT controlling.
 // It is deliberately absent from this list: seeing it says the extension is installed, not that
 // it is driving this tab.
@@ -41,14 +50,46 @@ export const AGENT_MARKER_LABELS = Object.freeze({
   "claude-agent-stop-button": "stop button",
   "claude-phantom-cursor": "phantom cursor",
   "claude-cursor-layer": "cursor layer",
-  "claude-cursor": "cursor"
+  "claude-cursor": "cursor",
+  "muse-overlay-host": "Muse overlay"
 });
 
 const MARKER_SET = new Set(AGENT_MARKER_IDS);
 
+// Not an element id: the label recorded for the Muse overlay host, which has no fixed name.
+export const MUSE_HOST_MARKER = "muse-overlay-host";
+const MUSE_HOST_TAG = /^[a-z]{5}-[a-z]{6}$/;
+// The inline styles that make the host cover the whole window on top of everything. All of them are
+// required, so another extension's small widget with a tag of the same shape does not match.
+const MUSE_HOST_STYLE = Object.freeze({
+  position: "fixed",
+  top: "0px",
+  right: "0px",
+  bottom: "0px",
+  left: "0px",
+  width: "auto",
+  height: "auto",
+  margin: "0px",
+  padding: "0px",
+  zIndex: "2147483647"
+});
+
 // The shadow tree's :host rule can be applied after the shadow root is populated, so a host is
 // checked again after these delays (milliseconds) as well as at collect time.
 export const HOST_RECHECK_DELAYS = Object.freeze([250, 1500]);
+
+export function isMuseOverlayHost(element, doc) {
+  if (!element || element.nodeType !== 1 || !MUSE_HOST_TAG.test(element.localName || "")) return false;
+  if (!isTopLevel(element, doc) && element.parentElement?.localName !== "dialog") return false;
+  if (element.getAttribute?.("popover") !== "manual" || element.attributes?.length !== 2) return false;
+  if (element.childNodes?.length !== 0 || element.shadowRoot) return false;
+  const style = element.style;
+  return Boolean(style) && Object.entries(MUSE_HOST_STYLE).every(([name, value]) => style[name] === value);
+}
+
+function recordIfMuse(probe, element, doc) {
+  if (isMuseOverlayHost(element, doc)) probe.seen.add(MUSE_HOST_MARKER);
+}
 
 // The probe state the page keeps from boot: the ids seen so far, so a marker removed or hidden
 // before the report is built is still on record, and the shadow hosts seen so far.
@@ -86,7 +127,10 @@ function topLevelElements(doc) {
 
 export function scanAgentMarkers(probe, doc) {
   for (const id of AGENT_MARKER_IDS) recordIfMarker(probe, doc.getElementById(id), doc);
-  for (const element of topLevelElements(doc)) recordIfHost(probe, element, doc);
+  for (const element of topLevelElements(doc)) {
+    recordIfHost(probe, element, doc);
+    recordIfMuse(probe, element, doc);
+  }
   return probe;
 }
 
@@ -105,6 +149,7 @@ export function observeAgentMarkers(probe, doc, win) {
         // A marker is a direct child of body or html, so only the added node itself is inspected.
         recordIfMarker(probe, node, doc);
         recordIfHost(probe, node, doc);
+        recordIfMuse(probe, node, doc);
         // The host's display only reads contents once its shadow root is populated: look again.
         if (node.tagName === "DIV" && typeof win.setTimeout === "function") {
           for (const delay of HOST_RECHECK_DELAYS) win.setTimeout(() => recordIfHost(probe, node, doc), delay);
@@ -122,7 +167,7 @@ export function observeAgentMarkers(probe, doc, win) {
 export function collectAgentMarkers(probe, doc = document) {
   if (!probe?.seen) return { scanned: false, found: [], shadowHosts: 0 };
   scanAgentMarkers(probe, doc);
-  return { scanned: true, found: AGENT_MARKER_IDS.filter((id) => probe.seen.has(id)), shadowHosts: probe.hosts.size };
+  return { scanned: true, found: [...AGENT_MARKER_IDS, MUSE_HOST_MARKER].filter((id) => probe.seen.has(id)), shadowHosts: probe.hosts.size };
 }
 
 // Pure classification of posted evidence, re-run by the Worker. Keeps only known ids and a bounded
@@ -130,9 +175,17 @@ export function collectAgentMarkers(probe, doc = document) {
 // host count, or null when neither trace is present.
 export function classifyAgentMarkers(evidence) {
   const found = Array.isArray(evidence?.found) ? evidence.found : [];
-  const known = AGENT_MARKER_IDS.filter((id) => found.includes(id));
+  const known = [...AGENT_MARKER_IDS, MUSE_HOST_MARKER].filter((id) => found.includes(id));
   const hosts = Number.isInteger(evidence?.shadowHosts) && evidence.shadowHosts > 0 ? Math.min(evidence.shadowHosts, 10) : 0;
   return known.length || hosts ? { found: known, shadowHosts: hosts } : null;
+}
+
+// Which agents the traces belong to, in words.
+export function agentNames(markers) {
+  const names = [];
+  if (markers.shadowHosts || markers.found.some((id) => id !== MUSE_HOST_MARKER)) names.push("Claude in Chrome");
+  if (markers.found.includes(MUSE_HOST_MARKER)) names.push("Muse");
+  return names.join(" and ");
 }
 
 // Plain words for the report, from a classification.

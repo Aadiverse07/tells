@@ -7,7 +7,8 @@ const CATEGORY_TEXT = [
   ["translator", "A translator extension is present, which is common for real users and is not a bot signal."],
   ["developer", "A developer extension is present. That is informational and is not scored."],
   ["wallet", "A wallet extension is present. That is informational and is not scored."],
-  ["appearance", "An appearance extension is present. That is informational and is not scored."]
+  ["appearance", "An appearance extension is present. That is informational and is not scored."],
+  ["browser_agent", "A browser agent's extension is installed. Installed does not mean it is driving, so this is not scored."]
 ];
 
 const INSIGHT_ORDER = [
@@ -19,6 +20,7 @@ const INSIGHT_ORDER = [
   "developer",
   "wallet",
   "appearance",
+  "browser_agent",
   "no_named_detections",
   "safari_unsupported",
   "firefox_unsupported",

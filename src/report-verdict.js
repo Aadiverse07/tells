@@ -1,5 +1,5 @@
 import { assessBehaviorEvidence } from "../public/behavior-score.js";
-import { classifyAgentMarkers, describeAgentMarkers } from "../public/agent-markers.js";
+import { agentNames, classifyAgentMarkers, describeAgentMarkers } from "../public/agent-markers.js";
 import { prototypeLieMismatches } from "../public/collect-tells.js";
 import { classifyPointerTells } from "../public/pointer-tells.js";
 import { classifyStability } from "../public/fingerprint-stability.js";
@@ -726,7 +726,7 @@ export function scoreAgentControl(client, penalize) {
   const tells = client?.tells || {};
   const markers = classifyAgentMarkers(tells.agentMarkers);
   if (markers) {
-    penalize(35, "agent_page_markers", "high", `The Claude in Chrome agent's own page elements were found (${describeAgentMarkers(markers)}). Its extension adds them while it works in a tab.`, markers);
+    penalize(35, "agent_page_markers", "high", `A browser agent's own page elements were found: ${agentNames(markers)} (${describeAgentMarkers(markers)}). Its extension adds them while it works in a tab.`, markers);
   }
   const pointer = classifyPointerTells(tells.pointer, client?.browser?.userAgent);
   if (pointer?.twist) {
