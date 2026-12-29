@@ -102,6 +102,8 @@ function describeClick(buffer, keyActivated) {
   // The press is timed on the pointer events: a touch tap fires its mousedown and mouseup together after pointerup.
   const upIndex = downIndex === -1 ? -1 : buffer.findIndex((event, index) => index > downIndex && event.type === "pointerup");
   const keyboard = keyActivated && pointerDown === undefined && lastIndexOfType(buffer, "mousedown") === -1;
+  // Chrome drops the fraction from a click's coordinates, up to 1 px each way, and keeps it on pointerdown.
+  const aim = pointerDown && pointerDown.isTrusted === click.isTrusted ? pointerDown : click;
   const described = {
     target: click.target,
     isTrusted: click.isTrusted,
@@ -110,7 +112,7 @@ function describeClick(buffer, keyActivated) {
     chain: buffer.map((event) => event.type),
     detail: click.detail ?? 0,
     // Set on every pointer event on a task button (runtime.js), so both fields are always present for a pointer click.
-    offsetFromCentre: keyboard ? null : { dx: click.dx, dy: click.dy },
+    offsetFromCentre: keyboard ? null : { dx: aim.dx, dy: aim.dy },
     screenMinusClient: keyboard ? null : { dx: click.screenDx, dy: click.screenDy },
     pressMs: upIndex === -1 ? null : round1(buffer[upIndex].t - buffer[downIndex].t)
   };

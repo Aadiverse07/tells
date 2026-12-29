@@ -43,6 +43,18 @@ describe("buildInteractionReport", () => {
     }
   });
 
+  // Measured on Chrome 159: an exact-centre click arrives as pointerdown 81.09, click 81.
+  it("measures the centre offset where the pointer went down, not from the click's whole-pixel position", () => {
+    const run = humanLike();
+    for (const event of run.events) {
+      if (event.type === "pointerdown") Object.assign(event, { dx: 0, dy: 0 });
+      if (event.type === "click") Object.assign(event, { dx: -0.6, dy: -1 });
+    }
+    const report = build(run);
+    expect(report.click.clicks.map((click) => click.offsetFromCentre)).toEqual(report.click.clicks.map(() => ({ dx: 0, dy: 0 })));
+    expect(statusesOf(report).int_centre).toBe("fail");
+  });
+
   it("passes every check for a person-like run", () => {
     const report = build(humanLike());
     expect(report.task).toMatchObject({ phraseLength: INTERACTION_PHRASE.length, completed: true, fullscreen: false });
