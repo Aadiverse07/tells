@@ -85,6 +85,7 @@ function extensionData(rows) {
   const runs = new Map();
   const found = new Map();
   const weeks = new Map();
+  let since = null;
   const week = (day) => {
     const key = weekStart(day);
     if (!weeks.has(key)) weeks.set(key, { week: key, runs: 0, found: new Map() });
@@ -95,6 +96,7 @@ function extensionData(rows) {
     if (row.dim === EXT_RUN_DIM && row.k === "all") {
       runs.set("all", (runs.get("all") || 0) + n);
       week(row.day).runs += n;
+      if (n > 0 && (!since || row.day < since)) since = row.day;
     } else if (row.dim === EXT_PRODUCT_DIM && PRODUCTS.has(row.k)) {
       found.set(row.k, (found.get(row.k) || 0) + n);
       const w = week(row.day);
@@ -114,7 +116,7 @@ function extensionData(rows) {
       products: [...w.found.entries()].filter(([id, n]) => shown.has(id) && n >= EXTENSION_MIN_RUNS).map(([id, n]) => ({ id, runs: n, share: pct(Math.min(n, w.runs), w.runs) }))
         .sort((a, b) => b.runs - a.runs || a.id.localeCompare(b.id))
     }));
-  return { runsWithChecks: withChecks, products, weeks: byWeek };
+  return { runsWithChecks: withChecks, since, products, weeks: byWeek };
 }
 
 function top(list, count) {
@@ -137,8 +139,20 @@ export function buildInsights(rows, windowDays, now = new Date()) {
     ...extra
   });
 
+  // The extensions report (/insights/extensions/) reads this even when no product has enough runs for a card, so it
+  // can say how many runs have been counted rather than nothing.
+  const ext = extensionData(counted);
+  const extensions = {
+    runs_with_checks: ext.runsWithChecks,
+    since: ext.since,
+    products: ext.products,
+    weeks: ext.weeks,
+    min_runs: EXTENSION_MIN_RUNS,
+    note: EXTENSION_NOTE
+  };
+
   if (total === 0) {
-    return { ...label, empty: true, cards: [] };
+    return { ...label, empty: true, cards: [], extensions };
   }
 
   const cards = [];
@@ -236,7 +250,6 @@ export function buildInsights(rows, windowDays, now = new Date()) {
     cards.push(card("standouts", "Standouts", `${s.cohort} is flagged ${s.excess > 0 ? "more" : "less"} than the overall rate: ${s.share}% against ${pct(allFlagged, total)}% (${plural(s.runs, "run")})`, { standouts }));
   }
 
-  const ext = extensionData(counted);
   if (ext.products.length) {
     const lead = ext.products[0];
     cards.push(card("extensions", "Extensions found", `${lead.name} was found in ${lead.share}% of runs with extension checks`,
@@ -244,7 +257,7 @@ export function buildInsights(rows, windowDays, now = new Date()) {
       { sample: ext.runsWithChecks }));
   }
 
-  return { ...label, empty: false, cards };
+  return { ...label, empty: false, cards, extensions };
 }
 
 const MAX_LINES = 5;

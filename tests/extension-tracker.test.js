@@ -188,3 +188,18 @@ describe("the extensions card", () => {
     expect(svg).toContain("EXTENSIONS FOUND");
   });
 });
+
+describe("the extensions report block", () => {
+  it("counts runs with checks even when no product has enough to be listed", () => {
+    const rows = [
+      { day: "2026-11-24", dim: "total", k: "all", n: 2 },
+      { day: "2026-11-24", dim: "extrun", k: "all", n: 2 },
+      { day: "2026-11-24", dim: "ext", k: "grammarly", n: 1 },
+      { day: "2026-11-23", dim: "total", k: "all", n: 1 }
+    ];
+    const built = buildInsights(rows, 30, T0);
+    expect(built.extensions).toMatchObject({ runs_with_checks: 2, since: "2026-11-24", products: [], min_runs: EXTENSION_MIN_RUNS });
+    expect(built.cards.find((card) => card.id === "extensions")).toBeUndefined();
+    expect(buildInsights([], 30, T0).extensions).toMatchObject({ runs_with_checks: 0, since: null });
+  });
+});

@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Which browser extensions a website can name, what Blowhorn Tells has found in visitors' runs, and what an extension does to your bot score.">
+  <meta name="theme-color" content="#1E2117" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+  <title>Browser extensions report | Blowhorn Tells</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/BricolageGrotesque-Variable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/InstrumentSans-Regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="https://blowhorn.ai/assets/brand/cards.css">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/insights/insights.css">
+  <link rel="stylesheet" href="/insights/extensions/extensions.css">
+  <!-- Google Analytics: the same GA4 property as blowhorn.ai. No consent banner on this tool. -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-2ZLYGVE3HN"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag() { dataLayer.push(arguments); }
+    gtag('js', new Date());
+    gtag('config', 'G-2ZLYGVE3HN');
+  </script>
+</head>
+
+<body>
+  <div class="ambient-grid" aria-hidden="true"></div>
+  <a class="skip-link" href="#main">Skip to the report</a>
+  <header class="site-header">
+    <div class="wrap header-bar">
+      <a class="brand" href="https://blowhorn.ai/" aria-label="Blowhorn home">
+        <img class="logo-dark" src="/assets/brand/blowhorn-lockup-horizontal-on-dark.svg" alt="Blowhorn" width="176" height="44">
+        <img class="logo-light" src="/assets/brand/blowhorn-lockup-horizontal.svg" alt="" width="176" height="44">
+      </a>
+      <a class="product-name" href="/" aria-label="Tells, the bot detection test">Tells</a>
+      <nav class="site-nav" aria-label="Blowhorn">
+        <ul>
+          <li><a href="/">Test your browser</a></li>
+          <li><a href="/methodology/">Methodology</a></li>
+          <li><a href="/insights/">Tells Insights</a></li>
+        </ul>
+      </nav>
+      <a class="button-primary site-cta" href="https://blowhorn.ai/download/">Get Blowhorn</a>
+    </div>
+  </header>
+
+  <main id="main" class="wrap doc-page insights-page extensions-report">
+    <p class="eyebrow"><a href="/insights/">Tells Insights</a> / Extensions</p>
+    <h1>What your extensions give away</h1>
+    <p class="lede">A website has no list of your extensions. It can only look for the traces some of them leave. This report shows which ones Tells can name, what it has found in visitors' runs, and what that does to your score.</p>
+
+    <div class="toolbar" role="group" aria-label="Time window">
+      <button type="button" class="button-secondary" data-window="7" aria-pressed="false">7 days</button>
+      <button type="button" class="button-secondary" data-window="30" aria-pressed="true">30 days</button>
+      <button type="button" class="button-secondary" data-window="90" aria-pressed="false">90 days</button>
+    </div>
+
+    <div class="cards">
+      <article class="card card-dispatch insight" id="found" aria-labelledby="t-found">
+        <p class="label">Found in visitors' runs</p>
+        <h2 id="t-found" aria-live="polite">Loading the figures</h2>
+        <div class="chart" id="foundBody"></div>
+        <p class="claim-label" id="foundClaim"></p>
+        <p class="actions" id="foundActions" hidden>
+          <button class="button-primary" type="button" data-share="found">Share this insight</button>
+          <button class="button-secondary" type="button" data-copy="found">Copy quote</button>
+          <span class="status" role="status"></span>
+        </p>
+      </article>
+
+      <article class="card card-stamp insight" id="named" aria-labelledby="t-named">
+        <p class="label">What Tells can name</p>
+        <h2 id="t-named">A short public list of extensions</h2>
+        <div class="chart">
+          <table class="plain-table">
+            <thead><tr><th scope="col">Extension</th><th scope="col">How it is seen</th></tr></thead>
+            <tbody id="catalog"></tbody>
+          </table>
+        </div>
+        <p class="hint"><strong>File</strong>: the page asks for a file that the extension makes public. This works only in Chrome, Edge and other Chromium browsers. <strong>Page mark</strong>: the extension leaves a mark on the page, readable in any browser. A script can leave the same mark, so it is a strong hint and not proof. Crypto wallets can also announce themselves by name.</p>
+        <p class="actions">
+          <button class="button-primary" type="button" data-share="named">Share this insight</button>
+          <button class="button-secondary" type="button" data-copy="named">Copy quote</button>
+          <span class="status" role="status"></span>
+        </p>
+      </article>
+
+      <article class="card card-plain insight" id="blind" aria-labelledby="t-blind">
+        <p class="label">What a website cannot see</p>
+        <h2 id="t-blind">A miss does not mean you do not have it</h2>
+        <ul>
+          <li>Extensions that are not on the list are not named.</li>
+          <li>Safari and Firefox give each extension a random address, so no file can be requested. Only page marks and other side effects are left.</li>
+          <li>An extension that is switched off, that changes its file addresses, or that a page's security policy blocks is missed by the file check.</li>
+          <li>A content blocker can show itself by hiding a bait element. That says one is active, not which one.</li>
+        </ul>
+      </article>
+
+      <article class="card card-field insight" id="score" aria-labelledby="t-score">
+        <p class="label">Your score</p>
+        <h2 id="t-score">Having a listed extension costs you nothing</h2>
+        <p>A password manager, a translator or a content blocker found by these checks does not move a run toward likely bot. An extension that rewrites browser functions can still trip other checks.</p>
+        <p>Software that drives the page is a different matter. Tells scores the traces that remote control leaves while it works, including page traces of the Claude in Chrome extension. That reading is about control of the browser, not about which extensions are installed, and it can miss a controller. <a href="/methodology/">How it is scored</a>.</p>
+        <p class="actions">
+          <button class="button-primary" type="button" data-share="score">Share this insight</button>
+          <button class="button-secondary" type="button" data-copy="score">Copy quote</button>
+          <span class="status" role="status"></span>
+        </p>
+      </article>
+
+      <section class="card card-paper try" aria-labelledby="tryTitle">
+        <h2 id="tryTitle">Test your own extensions</h2>
+        <ol>
+          <li>Run the test with the extension switched off and save the JSON.</li>
+          <li>Switch it on, reload, run again and save that too.</li>
+          <li>Compare the two files. The comparison runs in your browser.</li>
+        </ol>
+        <p class="actions">
+          <a class="button-primary" href="/?from=insights">Test my browser</a>
+          <a class="button-secondary" href="/compare/">Compare two runs</a>
+        </p>
+        <p class="hint">Know a public trace of an extension that is missing here? <a href="https://github.com/blowhorn-ai/tells/issues/new">Open an issue</a> or send a change to the <a href="https://github.com/blowhorn-ai/tells/tree/master/schemas">catalogs</a>.</p>
+      </section>
+    </div>
+
+    <p class="fineprint">The figures are daily totals: one count per run for each listed extension found. They are not stored with any report, so this page cannot say how runs with an extension scored. Runs are not people, since one visitor can run the test many times. Submissions are unauthenticated, so one day counts at most a fixed multiple of a typical day. Figures are rebuilt every six hours. This is a sample of visitors, not the whole web. <a href="https://github.com/blowhorn-ai/tells/blob/master/THREAT_MODEL.md">Threat model</a>.</p>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-panel card card-plain">
+        <div class="footer-top">
+          <div class="footer-brand">
+            <a class="footer-logo" href="https://blowhorn.ai/" aria-label="Blowhorn home">
+              <img class="logo-dark" src="/assets/brand/blowhorn-lockup-horizontal-on-dark.svg" alt="Blowhorn" width="200" height="50">
+              <img class="logo-light" src="/assets/brand/blowhorn-lockup-horizontal.svg" alt="" width="200" height="50">
+            </a>
+            <p class="footer-tagline">Your voice, at full volume.</p>
+            <p class="footer-about">Tells is a free check from the Blowhorn team. It shows what websites can read about your browser.</p>
+          </div>
+        </div>
+        <nav class="footer-cols" aria-label="Footer">
+          <div class="footer-col">
+            <h2 class="footer-title">Tells</h2>
+            <ul>
+              <li><a href="/#checks">Checks performed</a></li>
+              <li><a href="/checks/">What each check means</a></li>
+              <li><a href="/compare/">Compare two reports</a></li>
+              <li><a href="/insights/">Insights from the reports</a></li>
+              <li><a href="/agents/">For AI agents</a></li>
+              <li><a href="https://github.com/blowhorn-ai/tells">Source code</a></li>
+            </ul>
+          </div>
+          <div class="footer-col">
+            <h2 class="footer-title">Blowhorn</h2>
+            <ul>
+              <li><a href="https://blowhorn.ai/">What is Blowhorn</a></li>
+              <li><a href="https://blowhorn.ai/download/">Download</a></li>
+              <li><a href="https://blowhorn.ai/field-manual/">Field Manual</a></li>
+              <li><a href="https://blowhorn.ai/docs/">Docs</a></li>
+            </ul>
+          </div>
+        </nav>
+      </div>
+      <div class="footer-bottom">
+        <span>&copy; 2026 Layer5, Inc.</span>
+      </div>
+    </div>
+  </footer>
+  <script type="module" src="/insights/extensions/extensions.js"></script>
+</body>
+
+</html>

@@ -41,6 +41,8 @@
 .insights-page .up { color: var(--warn-ink); }
 .insights-page .down { color: var(--link); }
 .insights-page .try { margin: 12px 0 4px; }
+.insights-page .report-link { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 20px 0 0; }
+.insights-page .report-link a { text-decoration: none; }
 .insights-page .fineprint { margin-top: 28px; color: var(--ink-muted); font-size: 0.9rem; }
 @media (prefers-reduced-motion: reduce) { .insights-page .bar { transition: none; } }
 
