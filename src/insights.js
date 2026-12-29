@@ -79,7 +79,8 @@ export function weekStart(day) {
 }
 
 // Products ranked by the share of runs with extension checks that found them, and the same shares by week. Only
-// catalog products are read, and only those with EXTENSION_MIN_RUNS runs in the window.
+// catalog products are read, only those with EXTENSION_MIN_RUNS runs in the window, and a week lists a product
+// only from the same number of runs in that week.
 function extensionData(rows) {
   const runs = new Map();
   const found = new Map();
@@ -110,7 +111,7 @@ function extensionData(rows) {
     .map((w) => ({
       week: w.week,
       runs: w.runs,
-      products: [...w.found.entries()].filter(([id]) => shown.has(id)).map(([id, n]) => ({ id, runs: n, share: pct(Math.min(n, w.runs), w.runs) }))
+      products: [...w.found.entries()].filter(([id, n]) => shown.has(id) && n >= EXTENSION_MIN_RUNS).map(([id, n]) => ({ id, runs: n, share: pct(Math.min(n, w.runs), w.runs) }))
         .sort((a, b) => b.runs - a.runs || a.id.localeCompare(b.id))
     }));
   return { runsWithChecks: withChecks, products, weeks: byWeek };

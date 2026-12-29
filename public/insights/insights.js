@@ -62,9 +62,9 @@ const renderers = {
     const names = new Map(card.data.products.map((p) => [p.id, p.name]));
     const weeks = card.data.weeks.map((w) =>
       `<tr><th scope="row">Week of ${escapeHtml(w.week)}</th><td class="num">${fmt(w.runs)}</td><td>${w.products.length ? w.products.map((p) => `${escapeHtml(names.get(p.id) || p.id)} ${p.share}%`).join(", ") : "None shown"}</td></tr>`).join("");
-    return `<div class="ext-ranked">${barTable(card.data.products.map((p) => barRow(p.name, p.share, p.runs, ` (${label(p.category)})`)), ["Extension", "Of runs", "Runs"])}</div>` +
+    return `<div class="ext-ranked">${barTable(card.data.products.map((p) => barRow(p.name, p.share, p.runs)), ["Extension", "Of runs", "Runs"])}</div>` +
       `<div class="ext-weeks"><table class="plain-table"><thead><tr><th scope="col">Week</th><th scope="col" class="num">Runs with checks</th><th scope="col">Share of those runs that found each extension</th></tr></thead><tbody>${weeks}</tbody></table></div>` +
-      `<p class="hint">${escapeHtml(card.data.note)} An extension is listed from ${card.data.min_runs} runs in the window.</p>`;
+      `<p class="hint">${escapeHtml(card.data.note)} An extension is listed from ${card.data.min_runs} runs in the window, and in a week from the same number in that week.</p>`;
   },
   standouts(card) {
     return `<table class="plain-table"><thead><tr><th scope="col">Group</th><th scope="col" class="num">Runs</th><th scope="col" class="num">Flagged</th><th scope="col" class="num">Expected</th><th scope="col" class="num">Difference</th></tr></thead><tbody>${card.data.standouts.map((s) =>
