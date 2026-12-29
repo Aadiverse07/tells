@@ -14,6 +14,7 @@ Inconclusive evidence costs nothing: a run with no input reads as no input, not 
 Scoring happens on the server, and every number names the methodology and catalog version it belongs to.
 A score, class or count the page claims is never a verdict input: the Worker derives each one again from the readings.
 A new check stays warn-only until real human runs calibrate it, and a weight or threshold changes only with that calibration attached.
+One exception, decided by the maintainer on 2026-12-29: `honeypot_triggered` is decisive from the start, because no person can reach the hidden button.
 
 ## Privacy is a setting, never a penalty, and never naive
 
@@ -49,6 +50,7 @@ A visitor may be asked for an email address before reading the full JSON report 
 
 Site owners may run Tells scoring on their own visitors; that is the site owner's own data stream, and Tells holds none of it.
 Tells is not a visitor tracker: it tells a visitor how trackable they are without tracking them.
+One exception, decided by the maintainer on 2026-12-29: a visit flagged as an agent keeps a one-way code, so Tells recognizes that setup when it returns. It applies to flagged agents only, and every other redaction rule stands.
 It does not profile a visitor across sites, sell what it collects, or hide a check because Blowhorn would fail it.
 
 A change aligns when it makes a verdict more accurate, more explained or more reproducible, adds a check others can read and challenge, shows a visitor more about how identifiable they are, or makes what leaves the browser clearer.

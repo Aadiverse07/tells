@@ -21,7 +21,7 @@ place against it, and what the figures should and should not be read as.
 
 - **Server re-derivation.** Scores that the server can check are recomputed server-side; the posted
   verdict is never taken at face value where the evidence exists to check it.
-- **Redaction.** Stored reports carry no IP address, headers, fingerprint values or page address.
+- **Redaction.** Stored reports carry no IP address, headers, fingerprint values or page address. The one exception is a visit flagged as an agent, whose row holds a keyed one-way code (HMAC) made from browser traits (`src/agent-recognition.js`). A client can change its traits to get a new code, so it is not a rate-limit identity.
   That is a privacy decision and it also means there is no per-source identity to rate-limit on.
 - **Volume cap (#123).** Aggregates are built per day. One day counts at most a fixed multiple of a
   typical day (`BURST_MULTIPLE` times the typical daily count, never less than `DAY_FLOOR` runs, in
@@ -41,8 +41,10 @@ place against it, and what the figures should and should not be read as.
 ## Deliberately not done
 
 - **No per-source key.** A durable per-source cap needs a key stored with each report. By decision
-  of the project owner the collected data keeps no identifier, so there is no per-source cap, only
-  the per-day volume cap above.
+  of the project owner the collected data keeps no identifier, with one exception: a run flagged as an
+  agent carries a keyed code of its browser traits (see Redaction above). Ordinary runs carry none,
+  and a client can change the code, so there is still no per-source cap, only the per-day volume
+  cap above.
 - **No rescoring.** Stored reports keep the verdict they were given when they were scored.
 
 ## What remains true

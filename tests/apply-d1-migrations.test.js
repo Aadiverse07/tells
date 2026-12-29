@@ -10,13 +10,13 @@ const table = (names) => `Migrations to be applied:
 ${names.map((name) => `│ ${name.padEnd(23)} │`).join("\n├─────────────────────────┤\n")}
 └─────────────────────────┘
 `;
-const fresh = table(["0001_reports.sql", "0002_insights.sql", "0003_shared_reports.sql", "0004_report_agent.sql"]);
+const fresh = table(["0001_reports.sql", "0002_insights.sql", "0003_shared_reports.sql", "0004_report_agent.sql", "0005_agent_code.sql"]);
 const onlyShared = table(["0004_report_agent.sql"]);
 const none = "\n✅ No migrations to apply!\n";
 
 describe("pending migrations", () => {
   it("reads the names out of the table and out of the none message", () => {
-    expect(pendingMigrations(fresh)).toEqual(["0001_reports.sql", "0002_insights.sql", "0003_shared_reports.sql", "0004_report_agent.sql"]);
+    expect(pendingMigrations(fresh)).toEqual(["0001_reports.sql", "0002_insights.sql", "0003_shared_reports.sql", "0004_report_agent.sql", "0005_agent_code.sql"]);
     expect(pendingMigrations(none)).toEqual([]);
   });
 });
@@ -31,7 +31,7 @@ describe("what the deploy does with the listing", () => {
   });
 
   it("applies all three when none is recorded, as on the live database whose catalog tables predate the migrations table", () => {
-    expect(decide(fresh)).toMatchObject({ action: "apply", pending: ["0001_reports.sql", "0002_insights.sql", "0003_shared_reports.sql", "0004_report_agent.sql"] });
+    expect(decide(fresh)).toMatchObject({ action: "apply", pending: ["0001_reports.sql", "0002_insights.sql", "0003_shared_reports.sql", "0004_report_agent.sql", "0005_agent_code.sql"] });
   });
 
   it("refuses an unlisted migration even when the listed ones are pending too", () => {
