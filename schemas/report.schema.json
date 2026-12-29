@@ -52,13 +52,13 @@
       }
     },
     "recognition": {
-      "description": "Present only for a visit flagged as an agent with collection on. code is a one-way hash of browser traits; earlier_visits and first_seen count stored runs with the same code, and are absent when storage could not be read. It identifies a setup, not one agent. Not a verdict input.",
+      "description": "Present only for a visit flagged as an agent with collection on. code is a keyed one-way hash (HMAC) of browser traits; earlier_runs counts stored runs with the same code (one visit can make several), first_seen is the earliest of them, and both are absent when storage could not be read. It identifies a setup, not one agent. Not a verdict input.",
       "type": "object",
       "additionalProperties": false,
       "required": ["code"],
       "properties": {
         "code": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
-        "earlier_visits": { "type": "integer", "minimum": 0 },
+        "earlier_runs": { "type": "integer", "minimum": 0 },
         "first_seen": { "type": ["string", "null"] }
       }
     }

@@ -30,7 +30,7 @@ function report(overrides = {}) {
 function setup(extra = {}) {
   const d1 = createD1();
   const r2 = createR2();
-  return { d1, r2, env: createWorkerEnv({ REPORTS: d1, RAW: r2, ...extra }) };
+  return { d1, r2, env: createWorkerEnv({ REPORTS: d1, RAW: r2, AGENT_CODE_SECRET: "test-code-secret", ...extra }) };
 }
 
 describe("budget modes", () => {
@@ -92,16 +92,19 @@ describe("ingest", () => {
     });
     const trapped = visit([{ id: "honeypot_triggered", severity: "high", points: 35 }]);
     const first = await recognizeAgent(env, trapped, uuid(1), T0);
-    expect(first).toMatchObject({ earlier_visits: 0, first_seen: null });
+    expect(first).toMatchObject({ earlier_runs: 0, first_seen: null });
     await persistReport(env, { ...trapped, recognition: first }, uuid(1), T0);
-    // The same run read again is not an earlier visit.
-    expect(await recognizeAgent(env, trapped, uuid(1), T0)).toMatchObject({ earlier_visits: 0 });
-    expect(await recognizeAgent(env, trapped, uuid(2), T1)).toEqual({ code: first.code, earlier_visits: 1, first_seen: T0.toISOString() });
+    // The same run read again is not an earlier run.
+    expect(await recognizeAgent(env, trapped, uuid(1), T0)).toMatchObject({ earlier_runs: 0 });
+    expect(await recognizeAgent(env, trapped, uuid(2), T1)).toEqual({ code: first.code, earlier_runs: 1, first_seen: T0.toISOString() });
     expect(await recognizeAgent(env, visit([]), uuid(3), T1)).toBeNull();
+    // The code is keyed: another secret gives another code, and no secret gives none.
+    expect((await recognizeAgent({ ...env, AGENT_CODE_SECRET: "other" }, trapped, uuid(2), T1)).code).not.toBe(first.code);
+    expect(await recognizeAgent({ ...env, AGENT_CODE_SECRET: "" }, trapped, uuid(2), T1)).toBeNull();
     await persistReport(env, visit([]), uuid(3), T1);
     expect(d1.db.prepare("SELECT COUNT(*) n FROM reports WHERE agent_code IS NOT NULL").get().n).toBe(1);
     await forgetReport(env, uuid(1), T1);
-    expect(await recognizeAgent(env, trapped, uuid(2), T1)).toMatchObject({ earlier_visits: 0 });
+    expect(await recognizeAgent(env, trapped, uuid(2), T1)).toMatchObject({ earlier_runs: 0 });
   });
 
   it("answers a flagged run with its code, and not when collection is off", async () => {
