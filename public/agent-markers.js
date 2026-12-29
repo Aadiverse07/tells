@@ -1,11 +1,25 @@
-// Page markers a browser agent leaves while it works in a tab. The Claude in Chrome extension
-// adds elements with fixed ids to the page DOM, so the page can read them. Shared by the page's
-// probe and the Worker's scoring.
+// Page traces a browser agent leaves while it works in a tab. Shared by the page's probe and the
+// Worker's scoring. Two traces are read, and neither is page or visitor text:
 //
-// Only the fixed ids below are ever matched, never page or visitor text, and only the matching id
-// is recorded. The page's own markup carries none of these ids, and a match must be a direct
-// child of <body> or <html>, which is where an extension appends, so an element the page renders
-// inside its own containers never counts.
+// 1. Fixed ids. Some versions of the Claude in Chrome extension add elements with the ids below to
+//    the page DOM. Only the matching id is recorded. A match must be a direct child of <body> or
+//    <html>, which is where an extension appends, and the page's own markup carries none of them.
+//    Claude in Chrome 1.0.125 renders its overlays inside a CLOSED shadow root, so for that version
+//    these ids are not visible to the page at all and this trace never fires.
+// 2. The shadow host. What the page can still see of 1.0.125 is the host element of that closed
+//    shadow root: a bare <div> appended to <body> or <html> after load, with no attributes, no
+//    children and no open shadow root, whose computed display is "contents" (from the shadow
+//    tree's :host rule). The extension adds it only while it shows its working indicator in a
+//    visible tab. Only a count of such hosts is recorded. THIS TRACE DEPENDS ON THE EXTENSION'S
+//    CURRENT MARKUP: a release that adds an attribute, a class or an id, or stops using display
+//    contents, stops matching, and the signal has to be re-checked against each release.
+//
+//    Ordinary extensions (password managers, grammar tools, translators, ad blockers) also use a
+//    closed shadow root with a display contents host, but their host carries a custom tag name, an
+//    id, a class or a style attribute, so the zero-attribute DIV shape does not match them. A host
+//    the page had at boot never counts, and neither does anything this page creates: its only
+//    appended <div> is the content-blocker bait, which has attributes and is removed at once, and no
+//    stylesheet here gives a div display contents.
 //
 // claude-static-indicator-container is the marker the extension shows in tabs it is NOT controlling.
 // It is deliberately absent from this list: seeing it says the extension is installed, not that
@@ -32,10 +46,14 @@ export const AGENT_MARKER_LABELS = Object.freeze({
 
 const MARKER_SET = new Set(AGENT_MARKER_IDS);
 
+// The shadow tree's :host rule can be applied after the shadow root is populated, so a host is
+// checked again after these delays (milliseconds) as well as at collect time.
+export const HOST_RECHECK_DELAYS = Object.freeze([250, 1500]);
+
 // The probe state the page keeps from boot: the ids seen so far, so a marker removed or hidden
-// before the report is built is still on record.
+// before the report is built is still on record, and the shadow hosts seen so far.
 export function createAgentMarkerProbe() {
-  return { seen: new Set(), observer: null };
+  return { seen: new Set(), hosts: new Set(), boot: new Set(), observer: null, win: null };
 }
 
 function isTopLevel(element, doc) {
@@ -47,14 +65,37 @@ function recordIfMarker(probe, element, doc) {
   if (MARKER_SET.has(element.id) && isTopLevel(element, doc)) probe.seen.add(element.id);
 }
 
+// The agent's shadow host: a bare top-level DIV added after boot that renders with display contents.
+// The cheap shape tests come first, so computed style is read only for a bare, empty, closed host.
+export function isAgentShadowHost(probe, element, doc) {
+  if (!element || element.nodeType !== 1 || probe.boot.has(element)) return false;
+  if (element.tagName !== "DIV" || !isTopLevel(element, doc)) return false;
+  if (element.id || element.attributes?.length !== 0 || element.childNodes?.length !== 0 || element.shadowRoot) return false;
+  const win = probe.win || doc.defaultView;
+  if (typeof win?.getComputedStyle !== "function") return false;
+  return win.getComputedStyle(element).display === "contents";
+}
+
+function recordIfHost(probe, element, doc) {
+  if (!probe.hosts.has(element) && isAgentShadowHost(probe, element, doc)) probe.hosts.add(element);
+}
+
+function topLevelElements(doc) {
+  return [...(doc.body?.children || []), ...(doc.documentElement?.children || [])];
+}
+
 export function scanAgentMarkers(probe, doc) {
   for (const id of AGENT_MARKER_IDS) recordIfMarker(probe, doc.getElementById(id), doc);
+  for (const element of topLevelElements(doc)) recordIfHost(probe, element, doc);
   return probe;
 }
 
-// A scan at boot, then a MutationObserver for everything added after it.
+// A scan at boot, then a MutationObserver for everything added after it. What the page holds at
+// boot is its own and never counts as a shadow host.
 export function observeAgentMarkers(probe, doc, win) {
   if (!probe) return probe;
+  probe.win = win;
+  for (const element of topLevelElements(doc)) probe.boot.add(element);
   scanAgentMarkers(probe, doc);
   if (typeof win.MutationObserver !== "function" || !doc.documentElement) return probe;
   const observer = new win.MutationObserver((records) => {
@@ -63,6 +104,11 @@ export function observeAgentMarkers(probe, doc, win) {
         if (node?.nodeType !== 1) continue;
         // A marker is a direct child of body or html, so only the added node itself is inspected.
         recordIfMarker(probe, node, doc);
+        recordIfHost(probe, node, doc);
+        // The host's display only reads contents once its shadow root is populated: look again.
+        if (node.tagName === "DIV" && typeof win.setTimeout === "function") {
+          for (const delay of HOST_RECHECK_DELAYS) win.setTimeout(() => recordIfHost(probe, node, doc), delay);
+        }
       }
     }
   });
@@ -71,17 +117,27 @@ export function observeAgentMarkers(probe, doc, win) {
   return probe;
 }
 
-// Evidence for the report: the ids seen since boot plus a fresh scan now.
+// Evidence for the report: the ids seen since boot plus a fresh scan now, and a count of the
+// shadow hosts seen (a host remembered once seen, even if it was removed since).
 export function collectAgentMarkers(probe, doc = document) {
-  if (!probe?.seen) return { scanned: false, found: [] };
+  if (!probe?.seen) return { scanned: false, found: [], shadowHosts: 0 };
   scanAgentMarkers(probe, doc);
-  return { scanned: true, found: AGENT_MARKER_IDS.filter((id) => probe.seen.has(id)) };
+  return { scanned: true, found: AGENT_MARKER_IDS.filter((id) => probe.seen.has(id)), shadowHosts: probe.hosts.size };
 }
 
-// Pure classification of posted evidence, re-run by the Worker. Keeps only known ids, so the
-// client cannot post anything else into the verdict. Returns the ids found, or null.
+// Pure classification of posted evidence, re-run by the Worker. Keeps only known ids and a bounded
+// count, so the client cannot post anything else into the verdict. Returns the ids found and the
+// host count, or null when neither trace is present.
 export function classifyAgentMarkers(evidence) {
   const found = Array.isArray(evidence?.found) ? evidence.found : [];
   const known = AGENT_MARKER_IDS.filter((id) => found.includes(id));
-  return known.length ? { found: known } : null;
+  const hosts = Number.isInteger(evidence?.shadowHosts) && evidence.shadowHosts > 0 ? Math.min(evidence.shadowHosts, 10) : 0;
+  return known.length || hosts ? { found: known, shadowHosts: hosts } : null;
+}
+
+// Plain words for the report, from a classification.
+export function describeAgentMarkers(markers) {
+  const parts = markers.found.map((id) => AGENT_MARKER_LABELS[id]);
+  if (markers.shadowHosts) parts.push("working indicator host");
+  return parts.join(", ");
 }

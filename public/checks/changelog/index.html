@@ -53,7 +53,7 @@
     <section class="panel card card-plain">
       <h2>1.2.0</h2>
       <p>Remote-control tells now fails a browser under an agent's control, on three decisive
-        findings: the page elements the Claude in Chrome extension adds while it works in a tab
+        findings: the page traces the Claude in Chrome extension leaves while it works in a tab (fixed ids, and the bare shadow host of version 1.0.125, which depends on the extension's current markup)
         (<code>agent_page_markers</code>), a trusted mouse event with a nonzero twist
         (<code>pointer_twist</code>), and a trusted mouse press with zero pressure in Chromium, as
         raw DevTools protocol input sends (<code>pointer_zero_pressure</code>). The page cannot see a

@@ -30,11 +30,20 @@ function fakeDoc() {
   const documentElement = { nodeType: 1, id: "", parentElement: null };
   body.parentElement = documentElement;
   const byId = new Map();
+  body.children = [];
+  documentElement.children = [];
   const doc = {
     body, documentElement,
+    // addHost makes a top-level element shaped like a shadow host; display is what getComputedStyle reports.
+    addHost(patch = {}, parent = body) {
+      const element = { nodeType: 1, id: "", tagName: "DIV", attributes: { length: 0 }, childNodes: { length: 0 }, shadowRoot: null, display: "contents", parentElement: parent, ...patch };
+      parent.children.push(element);
+      return element;
+    },
+    getComputedStyle: (element) => ({ display: element.display }),
     getElementById: (id) => byId.get(id) || null,
     add(id, parent = body) {
-      const element = { nodeType: 1, id, parentElement: parent };
+      const element = { nodeType: 1, id, tagName: "DIV", parentElement: parent };
       byId.set(id, element);
       return element;
     },
@@ -52,7 +61,7 @@ describe("agent page markers", () => {
     const doc = fakeDoc();
     doc.add("claude-agent-stop-button");
     const probe = scanAgentMarkers(createAgentMarkerProbe(), doc);
-    expect(collectAgentMarkers(probe, doc)).toEqual({ scanned: true, found: ["claude-agent-stop-button"] });
+    expect(collectAgentMarkers(probe, doc)).toEqual({ scanned: true, found: ["claude-agent-stop-button"], shadowHosts: 0 });
   });
 
   it("keeps a marker that was removed before the report was built", () => {
@@ -86,7 +95,7 @@ describe("agent page markers", () => {
   });
 
   it("reports an unscanned page without guessing, and the page's own markup carries none of the ids", () => {
-    expect(collectAgentMarkers(null, fakeDoc())).toEqual({ scanned: false, found: [] });
+    expect(collectAgentMarkers(null, fakeDoc())).toEqual({ scanned: false, found: [], shadowHosts: 0 });
     const page = ["index.html", "methodology/index.html", "agents/index.html"].map((file) => readFileSync(new URL(`../public/${file}`, import.meta.url), "utf8")).join("\n");
     for (const id of AGENT_MARKER_IDS) expect(page).not.toMatch(new RegExp(`id=["']${id}["']`));
   });
@@ -107,6 +116,87 @@ describe("agent page markers", () => {
 
   it("does not trust posted ids outside the list", () => {
     expect(idsOf(scoreClient({ agentMarkers: { scanned: true, found: ["injected", "<script>"] } }))).not.toContain("agent_page_markers");
+  });
+});
+
+describe("agent shadow host", () => {
+  // The Claude in Chrome 1.0.125 trace: a bare DIV appended after boot whose display is contents.
+  const observed = () => {
+    const doc = fakeDoc();
+    doc.defaultView = { getComputedStyle: doc.getComputedStyle };
+    let callback;
+    const timers = [];
+    const win = { getComputedStyle: doc.getComputedStyle, setTimeout: (fn, delay) => timers.push({ fn, delay }), MutationObserver: class { constructor(fn) { callback = fn; } observe() {} } };
+    return { doc, win, timers, probe: () => observeAgentMarkers(createAgentMarkerProbe(), doc, win), added: (node) => callback([{ addedNodes: [node] }]) };
+  };
+
+  it("counts a bare display contents DIV added after boot, in the body or the html element", () => {
+    const t = observed();
+    const probe = t.probe();
+    t.added(t.doc.addHost());
+    t.added(t.doc.addHost({}, t.doc.documentElement));
+    expect(collectAgentMarkers(probe, t.doc)).toEqual({ scanned: true, found: [], shadowHosts: 2 });
+    const verdict = scoreClient({ agentMarkers: { scanned: true, found: [], shadowHosts: 1 } });
+    expect(verdict.classification).toBe("likely_bot");
+    expect(verdict.classification_rule).toBe("decisive:agent_page_markers");
+    expect(verdict.reasons.find((item) => item.id === "agent_page_markers").message).toContain("working indicator host");
+  });
+
+  it("re-checks after a delay, because display reads contents only once the shadow root is populated", () => {
+    const t = observed();
+    const probe = t.probe();
+    const host = t.doc.addHost({ display: "block" });
+    t.added(host);
+    expect(collectAgentMarkers(probe, t.doc).shadowHosts).toBe(0);
+    host.display = "contents";
+    expect(t.timers.length).toBeGreaterThan(0);
+    t.timers.forEach((timer) => timer.fn());
+    expect(probe.hosts.size).toBe(1);
+  });
+
+  it("remembers a host that was removed before the report was built", () => {
+    const t = observed();
+    const probe = t.probe();
+    const host = t.doc.addHost();
+    t.added(host);
+    t.doc.body.children.length = 0;
+    expect(collectAgentMarkers(probe, t.doc).shadowHosts).toBe(1);
+  });
+
+  it("does not match what the page had at boot", () => {
+    const t = observed();
+    t.doc.addHost();
+    const probe = t.probe();
+    expect(collectAgentMarkers(probe, t.doc).shadowHosts).toBe(0);
+  });
+
+  it("does not match ordinary extension hosts or lookalikes", () => {
+    const t = observed();
+    const probe = t.probe();
+    const near = [
+      { tagName: "GRAMMAR-HOST" },
+      { id: "password-manager-root" },
+      { attributes: { length: 1 } },
+      { childNodes: { length: 1 } },
+      { shadowRoot: {} },
+      { display: "block" },
+      { tagName: "SPAN" },
+      { parentElement: { nodeType: 1 } }
+    ];
+    for (const patch of near) t.added(t.doc.addHost(patch));
+    expect(collectAgentMarkers(probe, t.doc).shadowHosts).toBe(0);
+    expect(idsOf(scoreClient({ agentMarkers: collectAgentMarkers(probe, t.doc) }))).not.toContain("agent_page_markers");
+  });
+
+  it("bounds a posted count and ignores a non-count", () => {
+    expect(classifyAgentMarkers({ found: [], shadowHosts: 999 }).shadowHosts).toBe(10);
+    for (const bad of [0, -1, 1.5, "3", null, NaN]) expect(classifyAgentMarkers({ found: [], shadowHosts: bad })).toBeNull();
+  });
+
+  it("says the signal depends on the extension's current markup, and no longer claims ids detect it", () => {
+    const methodology = readFileSync(new URL("../public/methodology/index.html", import.meta.url), "utf8");
+    expect(methodology).toContain("depends on the extension's current markup");
+    expect(methodology).toContain("closed shadow root");
   });
 });
 

@@ -80,15 +80,23 @@
         How many points each finding subtracts is in the
         <a href="/checks/">check guide</a>, one page per check, and in the catalog linked below.</p>
       <p>Three readings each decide a <code>likely_bot</code> verdict on their own, because no
-        person produces them: the page elements the Claude in Chrome extension adds while it works
-        in a tab (fixed ids only, watched from page load, so an element removed before scoring still
-        counts), a trusted mouse event with a nonzero twist, and a trusted mouse press with zero
+        person produces them: the page traces the Claude in Chrome extension leaves while it works
+        in a tab (fixed element ids that some versions expose, and for version 1.0.125, which hides
+        its overlays in a closed shadow root, the bare shadow host element it appends to the page,
+        which has no attributes and renders with display contents; both watched from page load, so a
+        trace removed before scoring still counts), a trusted mouse event with a nonzero twist, and a trusted mouse press with zero
         pressure in Chromium, as raw DevTools protocol input sends. A real mouse or trackpad reports
         0.5. Touch, pen, keyboard activation, Firefox and Safari are not judged. The report keeps
         two counts for the pointer readings, never the events.</p>
       <p>The page cannot see a debugger attach itself. It sees only what the controller does, so a
         controller that adds no page elements and sends pressure and twist like a real mouse is not
         caught. A pass is not proof that nobody is driving the browser.</p>
+      <p>The shadow host reading depends on the extension's current markup, not on anything
+        the extension promises. A release that gives the host an attribute, class or id, or stops
+        using display contents, stops matching, so the reading is re-checked against each
+        release. Ordinary extensions that use a closed shadow root carry a custom tag name, an id,
+        a class or a style attribute and do not match. The report keeps a count of hosts, never page
+        or visitor text.</p>
     </section>
 
     <section class="panel card card-stamp">

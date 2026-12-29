@@ -1,4 +1,4 @@
-import { AGENT_MARKER_LABELS, classifyAgentMarkers } from "./agent-markers.js";
+import { classifyAgentMarkers, describeAgentMarkers } from "./agent-markers.js";
 import { classifyPointerTells } from "./pointer-tells.js";
 import { buildExtensionInsights, extensionMethodLabel, namedExtensions } from "./extension-insights.js";
 import { STABILITY_SURFACES } from "./fingerprint-stability.js";
@@ -412,7 +412,7 @@ function extensionSurfaceSummary(extensions) {
 function agentControlSummary(tells, userAgent) {
   const parts = [];
   const markers = classifyAgentMarkers(tells.agentMarkers);
-  if (markers) parts.push(`agent page elements: ${markers.found.map((id) => AGENT_MARKER_LABELS[id]).join(", ")}`);
+  if (markers) parts.push(`agent page elements: ${describeAgentMarkers(markers)}`);
   const pointer = classifyPointerTells(tells.pointer, userAgent);
   if (pointer?.twist) parts.push(`${plural(pointer.twist, "mouse event")} with a twist`);
   if (pointer?.zeroPressureDown) parts.push(`${plural(pointer.zeroPressureDown, "mouse press")} with zero pressure`);

@@ -12,7 +12,7 @@ test("a clean page reports no agent markers", async ({ page }) => {
   const response = page.waitForResponse(isReport);
   await page.goto("/");
   const body = await (await response).json();
-  expect(body.client.tells.agentMarkers).toEqual({ scanned: true, found: [] });
+  expect(body.client.tells.agentMarkers).toEqual({ scanned: true, found: [], shadowHosts: 0 });
   expect(markerReasons(body)).toEqual([]);
 });
 
@@ -52,4 +52,43 @@ test("the static indicator shown in tabs that are not controlled does not score"
   const body = await (await second).json();
   expect(markerReasons(body)).toEqual([]);
   expect(body.client.tells.agentMarkers.found).toEqual([]);
+});
+
+test("a shadow host like the extension's working indicator decides the verdict, near misses do not", async ({ page }) => {
+  const first = page.waitForResponse(isReport);
+  await page.goto("/");
+  await first;
+
+  await page.evaluate(() => {
+    // Near misses: custom tag, id, class and style hosts of ordinary extensions, each with display contents.
+    for (const make of [
+      () => document.createElement("grammar-helper"),
+      () => Object.assign(document.createElement("div"), { id: "pw-manager" }),
+      () => Object.assign(document.createElement("div"), { className: "translator" }),
+      () => { const el = document.createElement("div"); el.setAttribute("style", "display:contents"); return el; }
+    ]) {
+      const el = make();
+      el.attachShadow({ mode: "closed" }).innerHTML = "<style>:host{display:contents}</style><b></b>";
+      document.body.append(el);
+    }
+  });
+  await page.waitForTimeout(300);
+  const quiet = page.waitForResponse(isReport);
+  await page.locator("#runBtn").click();
+  const quietBody = await (await quiet).json();
+  expect(quietBody.client.tells.agentMarkers.shadowHosts).toBe(0);
+  expect(markerReasons(quietBody)).toEqual([]);
+
+  await page.evaluate(() => {
+    const host = document.createElement("div");
+    host.attachShadow({ mode: "closed" }).innerHTML = "<style>:host{display:contents}</style><b></b>";
+    document.body.append(host);
+  });
+  await page.waitForTimeout(300);
+  const hit = page.waitForResponse(isReport);
+  await page.locator("#runBtn").click();
+  const body = await (await hit).json();
+  expect(body.client.tells.agentMarkers.shadowHosts).toBe(1);
+  expect(markerReasons(body)).toHaveLength(1);
+  expect(body.verdict.classification).toBe("likely_bot");
 });
