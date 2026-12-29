@@ -92,3 +92,32 @@ test("a shadow host like the extension's working indicator decides the verdict, 
   expect(markerReasons(body)).toHaveLength(1);
   expect(body.verdict.classification).toBe("likely_bot");
 });
+
+for (const [when, early] of [["added after load", false], ["already there at boot", true]]) {
+  test(`the Muse overlay host ${when} decides the verdict`, async ({ page }) => {
+    const add = () => {
+      const host = document.createElement("czxej-jgewjs");
+      for (const [name, value] of [["position", "fixed"], ["z-index", "2147483647"], ["pointer-events", "none"]]) {
+        host.style.setProperty(name, value, "important");
+      }
+      host.setAttribute("popover", "manual");
+      host.attachShadow({ mode: "closed" });
+      document.documentElement.append(host);
+    };
+    if (early) {
+      await page.addInitScript(`document.addEventListener("readystatechange", () => (${add})(), { once: true })`);
+    }
+    const first = page.waitForResponse(isReport);
+    await page.goto("/");
+    let body = await (await first).json();
+    if (!early) {
+      await page.evaluate(add);
+      const second = page.waitForResponse(isReport);
+      await page.locator("#runBtn").click();
+      body = await (await second).json();
+    }
+    expect(body.client.tells.agentMarkers.found).toEqual(["muse-overlay-host"]);
+    expect(markerReasons(body)).toHaveLength(1);
+    expect(body.verdict.classification).toBe("likely_bot");
+  });
+}

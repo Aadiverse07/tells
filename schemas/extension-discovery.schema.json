@@ -78,7 +78,8 @@
         "developer",
         "content_blocker",
         "wallet",
-        "appearance"
+        "appearance",
+        "browser_agent"
       ]
     },
     "result": {

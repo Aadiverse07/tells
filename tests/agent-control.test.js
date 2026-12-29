@@ -4,8 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
-  AGENT_MARKER_IDS, classifyAgentMarkers, collectAgentMarkers, createAgentMarkerProbe, observeAgentMarkers, scanAgentMarkers
-} from "../public/agent-markers.js";
+  AGENT_MARKER_IDS, classifyAgentMarkers, collectAgentMarkers, createAgentMarkerProbe, observeAgentMarkers, scanAgentMarkers, isMuseOverlayHost } from "../public/agent-markers.js";
 import { classifyPointerTells, countPointerTell, createPointerTells, isChromium } from "../public/pointer-tells.js";
 import { buildCheckRows } from "../public/checks-view-model.js";
 import { buildNetworkIdentitySummary } from "../public/report-view-model.js";
@@ -331,5 +330,44 @@ describe("a check that can never run is not counted", () => {
     const report = { server: { cloudflareBotManagement: bot, cf: { tlsVersion: "TLSv1.3" } }, client: known.client, verdict: { reasons: [] } };
     expect(buildCheckRows(report).map((row) => row.name)).toEqual(expect.arrayContaining(["Managed bot score", "TLS fingerprint"]));
     expect(Object.keys(buildNetworkIdentitySummary(report))).toEqual(expect.arrayContaining(["Managed bot", "TLS fingerprint"]));
+  });
+});
+
+describe("the Muse overlay host", () => {
+  const doc = { body: {}, documentElement: {} };
+  const host = (overrides = {}) => ({
+    nodeType: 1,
+    localName: "czxej-jgewjs",
+    parentElement: doc.documentElement,
+    attributes: { length: 2 },
+    getAttribute: (name) => (name === "popover" ? "manual" : null),
+    childNodes: [],
+    shadowRoot: null,
+    style: { position: "fixed", zIndex: "2147483647" },
+    ...overrides
+  });
+
+  it("matches the shape Muse 2.1.125 appends, also inside a dialog", () => {
+    expect(isMuseOverlayHost(host(), doc)).toBe(true);
+    expect(isMuseOverlayHost(host({ parentElement: { localName: "dialog" } }), doc)).toBe(true);
+  });
+
+  it.each([
+    ["an ordinary custom element name", { localName: "grammarly-desktop-integration" }],
+    ["an extra attribute", { attributes: { length: 3 } }],
+    ["no manual popover", { getAttribute: () => null }],
+    ["a child", { childNodes: [{}] }],
+    ["a lower z-index", { style: { position: "fixed", zIndex: "1000" } }],
+    ["a nested element", { parentElement: { localName: "main" } }]
+  ])("does not match %s", (_name, overrides) => {
+    expect(isMuseOverlayHost(host(overrides), doc)).toBe(false);
+  });
+
+  it("names Muse in the verdict and decides it", () => {
+    const verdict = scoreClient({ agentMarkers: { scanned: true, found: ["muse-overlay-host"], shadowHosts: 0 } });
+    const reason = verdict.reasons.find((item) => item.id === "agent_page_markers");
+    expect(reason.message).toContain("Muse");
+    expect(reason.message).not.toContain("Claude");
+    expect(verdict.classification).toBe("likely_bot");
   });
 });

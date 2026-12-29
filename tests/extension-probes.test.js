@@ -51,7 +51,7 @@ describe("extension probe catalog", () => {
     const result = validateExtensionProbeCatalog(catalog, schema);
     expect(result.errors).toEqual([]);
     expect(result.ok).toBe(true);
-    expect(catalog.catalog_version).toBe("1.1.0");
+    expect(catalog.catalog_version).toBe("1.2.0");
     const categories = {
       "google-translate": "translator",
       grammarly: "writing_assistant",
@@ -63,7 +63,8 @@ describe("extension probe catalog", () => {
       "dark-reader": "appearance",
       "1password": "password_manager",
       bitwarden: "password_manager",
-      blowhorn: "developer"
+      blowhorn: "developer",
+      "claude-in-chrome": "browser_agent"
     };
     for (const entry of catalog.probes) {
       expect(entry.category, entry.product_id).toBe(categories[entry.product_id]);

@@ -143,7 +143,8 @@ const CATEGORY_LABELS = {
   developer: "developer",
   content_blocker: "content blocker",
   wallet: "wallet",
-  appearance: "appearance"
+  appearance: "appearance",
+  browser_agent: "browser agent"
 };
 
 function productLabel(row) {
