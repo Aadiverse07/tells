@@ -1,4 +1,9 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
+
+// Counted from the catalogs, so adding a product to one does not break this suite.
+const catalogIds = (file, key) => JSON.parse(readFileSync(new URL(`../../schemas/${file}`, import.meta.url), "utf8"))[key].map((entry) => entry.product_id);
+const PRODUCT_COUNT = new Set([...catalogIds("extension-probes.json", "probes"), ...catalogIds("extension-markers.json", "markers")]).size;
 
 const BASE = { enabled: true, empty: false, cards: [], as_of: "2026-01-12" };
 const EXT = { runs_with_checks: 40, since: "2026-01-02", min_runs: 5, note: "Detection is partial.", products: [], weeks: [] };
@@ -17,7 +22,7 @@ test("the extensions report is linked from insights and lists each catalog produ
   await expect(page).toHaveURL(/\/insights\/extensions\/$/);
   await expect(page.locator("#catalog tr").filter({ hasText: "Grammarly" })).toHaveCount(1);
   await expect(page.locator("#catalog tr").filter({ hasText: "Grammarly" })).toContainText("File, Page mark");
-  await expect(page.locator("#t-named")).toHaveText("Tells can name 15 extensions from a public list");
+  await expect(page.locator("#t-named")).toHaveText(`Tells can name ${PRODUCT_COUNT} extensions from a public list`);
 });
 
 for (const [name, extensions, headline] of [
