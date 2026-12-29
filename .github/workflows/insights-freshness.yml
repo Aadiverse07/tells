@@ -49,9 +49,10 @@ jobs:
 
   email:
     needs: check
-    # failure() covers every failed step in check, including a missing refresh secret, a refresh that
-    # did not fix the report, and the check script crashing. It does not run when check is skipped.
-    if: failure() && github.repository == 'blowhorn-ai/tells'
+    # failure covers every failed step in check, including a missing refresh secret, a refresh that
+    # did not fix the report, and the check script crashing. cancelled is how a job that ran past
+    # timeout-minutes ends. It does not run when check is skipped.
+    if: always() && (needs.check.result == 'failure' || needs.check.result == 'cancelled') && github.repository == 'blowhorn-ai/tells'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -89,8 +90,8 @@ jobs:
       - name: Require the mail credentials
         id: mail
         # !cancelled() lifts the default success() check, so this also runs when the read above crashed
-        # (the report could not be judged, which is treated as unreadable).
-        if: ${{ !cancelled() && (steps.freshness.outputs.stale == 'true' || steps.freshness.outcome == 'failure') }}
+        # or never ran. Only a report read as fresh stops the mail.
+        if: ${{ !cancelled() && steps.freshness.outputs.stale != 'false' }}
         env:
           MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
           MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
@@ -106,9 +107,9 @@ jobs:
           echo "send=true" >> "$GITHUB_OUTPUT"
         shell: bash
       - name: Email tells@blowhorn.ai
-        # send is true only after the credential step exits 0. A custom if would otherwise run this
-        # step even when that step failed.
-        if: ${{ success() && steps.mail.outputs.send == 'true' }}
+        # send is true only after the credential step exits 0. !cancelled() keeps an earlier failed
+        # step, such as checkout, from skipping the mail.
+        if: ${{ !cancelled() && steps.mail.outputs.send == 'true' }}
         uses: dawidd6/action-send-mail@23dcd4cda5c371c0d0ce1dc09d65d627bf91018d # v25
         with:
           server_address: smtp.gmail.com

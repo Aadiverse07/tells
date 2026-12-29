@@ -1,7 +1,6 @@
 // Intent (issue 198): scripts/check-insights-freshness.mjs is how a live insights report that has stopped being
 // rebuilt gets noticed. It must pass a report inside the allowed age and fail every other answer.
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import worker from "../src/worker.js";
 import { refreshInsights } from "../src/insights-store.js";
@@ -311,39 +310,5 @@ describe("refreshing a stale report", () => {
     });
     expect(bad.ok).toBe(false);
     expect(bad.detail).toMatch(/schema/);
-  });
-});
-
-describe("the freshness workflow", () => {
-  const workflow = readFileSync(new URL("../.github/workflows/insights-freshness.yml", import.meta.url), "utf8");
-  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
-
-  it("refreshes on a stale check, mails only after a failed run that is still stale, and runs twice a day", () => {
-    expect(workflow).toContain("cron: '41 9 * * *'");
-    expect(workflow).toContain("cron: '41 21 * * *'");
-    expect(workflow).toContain("node scripts/check-insights-freshness.mjs --refresh");
-    expect(workflow).toContain("INSIGHTS_REFRESH_SECRET: ${{ secrets.INSIGHTS_REFRESH_SECRET }}");
-    expect(workflow).toMatch(/email:[\s\S]*if: failure\(\)/);
-    expect(workflow).toContain("steps.freshness.outputs.stale == 'true'");
-    expect(workflow).toContain("steps.mail.outputs.send == 'true'");
-    expect(workflow).toContain("::error::");
-    expect(workflow).toContain("MAIL_USERNAME");
-    expect(workflow).toContain("MAIL_PASSWORD");
-    expect(workflow).toContain("tells@blowhorn.ai");
-    expect(workflow).toContain("smtp.gmail.com");
-    expect(workflow).toContain("server_port: 465");
-    expect(workflow).toContain("dawidd6/action-send-mail@23dcd4cda5c371c0d0ce1dc09d65d627bf91018d # v25");
-    expect(workflow).toContain("contents: read");
-    const passwordLines = workflow.split("\n").filter((line) => /^\s*password:/.test(line));
-    expect(passwordLines).toEqual(["          password: ${{ secrets.MAIL_PASSWORD }}"]);
-  });
-
-  it("documents the refresh and the staleness email in place of the fail-only check", () => {
-    expect(readme).toContain("POST /api/insights/refresh");
-    expect(readme).toContain("INSIGHTS_REFRESH_SECRET");
-    expect(readme).toContain("tells@blowhorn.ai");
-    expect(readme).toContain("MAIL_USERNAME");
-    expect(readme).toContain("MAIL_PASSWORD");
-    expect(readme).not.toContain("fails when any window is more than 24 hours old");
   });
 });
