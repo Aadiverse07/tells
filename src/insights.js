@@ -44,12 +44,46 @@ export function capBurstDays(rows) {
     }
   }
   if (!capped.length) return { rows, capped };
-  return {
-    rows: rows.map((row) => (factor.has(row.day)
-      ? { ...row, n: Math.max(0, Math.round(Number(row.n || 0) * factor.get(row.day))) }
-      : row)),
-    capped
-  };
+  return { rows: scaleDays(rows, factor), capped };
+}
+
+// Where the class sits in the keys of the dimensions that split each class (see aggregateRow).
+const CLASS_PART = { browser: 2, asn: 1, interaction: 0 };
+
+// Rounding each row on its own lets split rows drift from their totals. So each set of rows that adds up to one
+// figure is scaled together: the parts are rounded down, then the units left over go to the largest remainders.
+function scaleDays(rows, factor) {
+  const groups = new Map();
+  const classes = new Map();
+  rows.forEach((row, index) => {
+    if (!factor.has(row.day)) return;
+    let group = row.k;
+    if (["class", "risk", "score", "country"].includes(row.dim)) group = "";
+    else if (row.dim in CLASS_PART) group = row.k.split("|")[CLASS_PART[row.dim]];
+    else if (row.dim === "check") group = row.k.split("|")[0];
+    const id = `${row.day}\u0000${row.dim}\u0000${group}`;
+    if (!groups.has(id)) groups.set(id, { day: row.day, dim: row.dim, group, members: [] });
+    groups.get(id).members.push({ index, k: row.k, n: Number(row.n || 0) });
+  });
+
+  const out = [...rows];
+  // "class" goes first: the dimensions that split a class add up to what that class kept.
+  const ordered = [...groups.values()].sort((a, b) => Number(b.dim === "class") - Number(a.dim === "class"));
+  for (const { day, dim, group, members } of ordered) {
+    const scale = factor.get(day);
+    const kept = dim in CLASS_PART ? classes.get(`${day}\u0000${group}`) : undefined;
+    const target = kept ?? Math.round(members.reduce((sum, m) => sum + m.n, 0) * scale);
+    const parts = members.map((m) => ({ ...m, whole: Math.floor(m.n * scale), rest: (m.n * scale) % 1 }));
+    let left = target - parts.reduce((sum, p) => sum + p.whole, 0);
+    parts.sort((a, b) => b.rest - a.rest || a.k.localeCompare(b.k));
+    for (const part of parts) {
+      const n = part.whole + (left > 0 ? 1 : 0);
+      left -= 1;
+      out[part.index] = { ...rows[part.index], n };
+      if (dim === "class") classes.set(`${day}\u0000${part.k}`, n);
+    }
+  }
+  return out;
 }
 
 function tally(rows) {

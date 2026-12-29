@@ -4,7 +4,7 @@ import { SAMPLE_LABEL, buildInsights, shareCardSvg, windowStart } from "../src/i
 import { placeInCrowd } from "../public/crowd.js";
 import worker from "../src/worker.js";
 import { persistReport } from "../src/report-catalog.js";
-import { compactReports } from "../src/report-store.js";
+import { aggregateRow, compactReports } from "../src/report-store.js";
 import { createWorkerEnv } from "./worker-env.js";
 import { createD1, createR2 } from "./d1-sqlite.js";
 
@@ -176,6 +176,46 @@ describe("burst capping (#123)", () => {
     expect(reasons.find((r) => r.id === "crafted_x").runs).toBeLessThanOrEqual(30);
     expect(out.capped_days).toEqual([{ day: "2026-11-24", observed: 500, kept: 30 }]);
     expect(out.sample).toBe(100);
+  });
+
+  it("keeps split rows adding up to their class and check totals on a capped day", () => {
+    const cells = new Map();
+    const bump = (day, dim, k) => {
+      const id = `${day}\u0000${dim}\u0000${k}`;
+      cells.set(id, (cells.get(id) || 0) + 1);
+    };
+    const run = (received_day, i) => aggregateRow({
+      received_day,
+      classification: ["likely_human", "suspicious", "likely_bot"][i % 3],
+      score: (i % 10) * 10,
+      ua_family: `Browser ${i % 7}`,
+      country: `C${i % 11}`,
+      asn_class: i % 4 ? "datacenter" : "other",
+      interaction_completed: i % 2,
+      detections: JSON.stringify([{ name: "Request profile", status: i % 5 ? "checked" : "flagged" }])
+    }, bump);
+    for (const day of ["2026-11-20", "2026-11-21", "2026-11-22"]) {
+      for (let i = 0; i < 25; i += 1) run(day, i);
+    }
+    for (let i = 0; i < 211; i += 1) run("2026-11-24", i);
+    const out = buildInsights([...cells].map(([id, n]) => {
+      const [day, dim, k] = id.split("\u0000");
+      return row(dim, k, n, day);
+    }), 30, NOW);
+
+    const data = (id) => out.cards.find((c) => c.id === id).data;
+    const sum = (list, field = "runs") => list.reduce((total, item) => total + item[field], 0);
+    const { classes, histogram } = data("verdicts");
+    expect(out.sample).toBe(150);
+    expect(sum(classes)).toBe(150);
+    expect(sum(histogram)).toBe(150);
+    expect(sum(data("countries").countries)).toBe(150);
+    expect(sum(data("browsers").browsers)).toBe(150);
+    expect(Object.fromEntries(data("datacenter").datacenter.map((d) => [d.class, d.runs])))
+      .toEqual(Object.fromEntries(classes.map((c) => [c.class, c.runs])));
+    const flagged = sum(classes.filter((c) => c.class !== "likely_human"));
+    expect(sum(data("browsers").browsers, "flagged")).toBe(flagged);
+    expect(sum(data("checks").checks)).toBe(150);
   });
 
   it("leaves a normal day alone", () => {
