@@ -58,6 +58,7 @@
       "items": { "$ref": "#/$defs/inconclusive" }
     },
     "idFree": { "$ref": "#/$defs/idFree" },
+    "markers": { "$ref": "#/$defs/markers" },
     "limitations": {
       "type": "array",
       "items": { "type": "string", "minLength": 1 }
@@ -151,6 +152,45 @@
           "properties": {
             "active": { "const": true },
             "class": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    },
+    "markers": {
+      "description": "Marks that named extensions leave on the page, and wallets that announced themselves (EIP-6963). Read in every browser. Optional: a report made before this pass existed has no markers. An absent mark is inconclusive and is not listed. A wallet's name and rdns are self-reported.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["catalog_version", "settle_ms", "checked", "detected", "wallets"],
+      "properties": {
+        "catalog_version": { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$" },
+        "settle_ms": { "type": "integer", "minimum": 0 },
+        "checked": { "type": "integer", "minimum": 0 },
+        "detected": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["product_id", "name", "category", "method", "marker"],
+            "properties": {
+              "product_id": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+              "name": { "type": "string", "minLength": 1 },
+              "category": { "$ref": "#/$defs/category" },
+              "method": { "enum": ["html_attribute", "body_attribute", "element_id", "global"] },
+              "marker": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "wallets": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "rdns"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "rdns": { "type": "string", "minLength": 3, "maxLength": 128 }
+            }
           }
         }
       }

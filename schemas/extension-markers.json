@@ -1,0 +1,113 @@
+{
+  "catalog_version": "1.0.0",
+  "settle_ms": 1500,
+  "max_markers": 32,
+  "markers": [
+    {
+      "product_id": "grammarly",
+      "display_name": "Grammarly",
+      "category": "writing_assistant",
+      "method": "body_attribute",
+      "names": [
+        "data-gr-ext-installed",
+        "data-new-gr-c-s-check-loaded"
+      ],
+      "display_only": true,
+      "source_url": "https://castle.io/blog/detecting-browser-extensions-for-bot-detection-lessons-from-linkedin-and-castle",
+      "last_verified": "2026-12-28",
+      "notes": "Both attributes are also named in many public hydration-mismatch reports."
+    },
+    {
+      "product_id": "languagetool",
+      "display_name": "LanguageTool",
+      "category": "writing_assistant",
+      "method": "html_attribute",
+      "names": [
+        "data-lt-installed"
+      ],
+      "display_only": true,
+      "source_url": "https://github.com/languagetool-org/languagetool/issues/10686",
+      "last_verified": "2026-12-28",
+      "notes": "Reported on LanguageTool's own tracker, also while the extension is switched off for a site."
+    },
+    {
+      "product_id": "quillbot",
+      "display_name": "QuillBot",
+      "category": "writing_assistant",
+      "method": "html_attribute",
+      "names": [
+        "data-qb-installed"
+      ],
+      "display_only": true,
+      "source_url": "https://github.com/Hassanmufezshaikh/Invoice-generator/pull/5",
+      "last_verified": "2026-12-28",
+      "notes": "From public hydration-mismatch reports. The extension is closed source."
+    },
+    {
+      "product_id": "colorzilla",
+      "display_name": "ColorZilla",
+      "category": "developer",
+      "method": "body_attribute",
+      "names": [
+        "cz-shortcut-listen"
+      ],
+      "display_only": true,
+      "source_url": "https://github.com/jhaaadarsh7/LearnNextjs/pull/1",
+      "last_verified": "2026-12-28",
+      "notes": "From public hydration-mismatch reports. The extension is closed source."
+    },
+    {
+      "product_id": "dark-reader",
+      "display_name": "Dark Reader",
+      "category": "appearance",
+      "method": "html_attribute",
+      "names": [
+        "data-darkreader-mode",
+        "data-darkreader-scheme"
+      ],
+      "display_only": true,
+      "source_url": "https://github.com/darkreader/darkreader/blob/main/src/inject/dynamic-theme/index.ts",
+      "last_verified": "2026-12-28",
+      "notes": "Set by the dynamic theme only, so a paused Dark Reader or another theme mode leaves no mark."
+    },
+    {
+      "product_id": "react-developer-tools",
+      "display_name": "React Developer Tools",
+      "category": "developer",
+      "method": "global",
+      "names": [
+        "__REACT_DEVTOOLS_GLOBAL_HOOK__"
+      ],
+      "display_only": true,
+      "source_url": "https://github.com/facebook/react/blob/main/packages/react-devtools-extensions/src/contentScripts/installHook.js",
+      "last_verified": "2026-12-28",
+      "notes": "Tells does not use React, so nothing on this page sets the hook. Another React debugging extension could."
+    },
+    {
+      "product_id": "requestly",
+      "display_name": "Requestly",
+      "category": "developer",
+      "method": "global",
+      "names": [
+        "__REQUESTLY__"
+      ],
+      "display_only": true,
+      "source_url": "https://github.com/requestly/requestly/issues/4788",
+      "last_verified": "2026-12-28",
+      "notes": "Reported on Requestly's own tracker, with no rules configured."
+    },
+    {
+      "product_id": "immersive-translate",
+      "display_name": "Immersive Translate",
+      "category": "translator",
+      "method": "element_id",
+      "names": [
+        "immersive-translate-popup"
+      ],
+      "display_only": true,
+      "source_url": "https://github.com/th-yong/agent-run-inspector/pull/169",
+      "last_verified": "2026-12-28",
+      "notes": "The floating translate button. A visitor who hides the button leaves no mark."
+    }
+  ]
+}

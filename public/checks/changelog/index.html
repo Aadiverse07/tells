@@ -50,6 +50,15 @@
       (schema <code>schemas/check-catalog.schema.json</code>). <code>catalog_version</code> is the
       version of that file. It records the checks that already ship. It does not add any.</p>
 
+    <section class="panel card card-plain">
+      <h2>1.1.1</h2>
+      <p>Fingerprint surfaces now reads page markers: the attributes, element ids and globals
+        that named extensions leave on a page, from <code>schemas/extension-markers.json</code>,
+        and the names wallets announce for themselves (EIP-6963). This names extensions in Safari
+        and Firefox, which cannot be probed by id. A mark that is absent is inconclusive, and any
+        script can leave the same mark. Nothing in extension discovery is scored.</p>
+    </section>
+
     <section class="panel card card-dispatch">
       <h2>1.1.0</h2>
       <p>Adds the DNS resolver check (tells#102). The page asks <code>edns.ip-api.com</code> which

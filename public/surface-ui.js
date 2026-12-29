@@ -170,13 +170,13 @@ export function extensionProbeSummaryHtml(summary) {
       : summary.idProbing === "ran"
         ? "ran"
         : "n/a";
-  const detected = Array.isArray(summary.detected) ? summary.detected : [];
+  const named = Array.isArray(summary.named) ? summary.named : [];
   const inconclusive = Array.isArray(summary.inconclusive) ? summary.inconclusive : [];
   const insights = Array.isArray(summary.insights) ? summary.insights : [];
-  const detectedRows = detected.map((extension) => `
+  const detectedRows = named.map((extension) => `
         <span class="is-good">
           ${escapeHtml(productLabel(extension))}
-          <strong>found</strong>
+          <strong>${escapeHtml(foundStatus(extension.via))}</strong>
         </span>`).join("");
   const inconclusiveRows = inconclusive.map((extension) => `
         <span class="is-missing">
@@ -192,7 +192,7 @@ export function extensionProbeSummaryHtml(summary) {
   const limits = summary.limitations.length
     ? `<ul>${summary.limitations.map((line) => `<li>${escapeHtml(line)}</li>`).join("")}</ul>`
     : "";
-  const named = detectedRows || inconclusiveRows
+  const rows = detectedRows || inconclusiveRows || summary.markersChecked
     ? `<h3>Detected</h3><div class="check-grid">${detectedRows || `<span class="muted">No named extensions were detected.</span>`}</div>
     <h3>Inconclusive</h3><div class="check-grid">${inconclusiveRows || `<span class="muted">No inconclusive probes.</span>`}</div>`
     : `<div class="check-grid"><span class="muted">No named extension resources were probed.</span></div>`;
@@ -203,7 +203,8 @@ export function extensionProbeSummaryHtml(summary) {
       ${metric("Browser", summary.browserFamily)}
       ${metric("Method", summary.method ? extensionMethodLabel(summary.method) : null)}
       ${metric("Probes run", summary.checked)}
-      ${metric("Detected", summary.detectedCount)}
+      ${metric("Page markers", summary.markersChecked || "not read")}
+      ${metric("Detected", named.length)}
       ${metric("Inconclusive", inconclusive.length)}
       ${metric("Timeout", summary.probeTimeoutMs == null ? null : formatMs(summary.probeTimeoutMs))}
       ${metric("Batch", summary.batchSize)}
@@ -211,12 +212,18 @@ export function extensionProbeSummaryHtml(summary) {
       ${metric("Not started", summary.budgetSkipped || 0)}
       ${metric("ID probes", idLabel)}
     </div>
-    ${named}
+    ${rows}
     <h3>Visible side effects</h3>
     ${classes}
     ${insightProse}
     ${limits}
   `;
+}
+
+function foundStatus(via) {
+  if (via === "marker") return "found, page marker";
+  if (via === "announcement") return "found, self-reported";
+  return "found";
 }
 
 function renderExtensionProbeSummary(report) {
