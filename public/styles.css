@@ -1813,8 +1813,8 @@ input:focus {
   margin-top: 0;
 }
 
-/* Long reason ids and flags wrap inside the column instead of widening the page on a phone. */
-.doc-page code {
+/* Long reason ids, flags and API names wrap inside the column instead of widening the page on a phone. */
+.doc-page {
   overflow-wrap: break-word;
 }
 
