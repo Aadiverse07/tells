@@ -47,13 +47,15 @@ export async function setCollection(on) {
   }
   if (!on && runId) {
     try {
-      await fetch("/api/report/forget", {
+      const response = await fetch("/api/report/forget", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ run_id: runId })
       });
+      return response.ok;
     } catch (_) {
-      // Best effort: the record also expires on its own.
+      return false;
     }
   }
+  return null; // No removal request was needed.
 }

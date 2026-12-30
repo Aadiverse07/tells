@@ -319,6 +319,34 @@ describe("prune and total", () => {
     expect(await collectionStats(env, T0)).toMatchObject({ total_collected: 2, removed_on_request: 1, held_now: 1 });
   });
 
+  it("keeps an opt-out marker for 24 hours and prunes it afterward", async () => {
+    const { env, d1 } = setup();
+    expect(await forgetReport(env, uuid(1), T0)).toBe(true);
+    expect(await pruneReports(env, T1)).toBe(true);
+    expect(d1.db.prepare("SELECT COUNT(*) n FROM report_opt_outs").get().n).toBe(1);
+    const tomorrow = new Date("2026-11-26T10:30:00Z");
+    expect(await pruneReports(env, tomorrow)).toBe(true);
+    expect(d1.db.prepare("SELECT COUNT(*) n FROM report_opt_outs").get().n).toBe(0);
+  });
+
+  it("does not add a count for a run that opted out before collection", async () => {
+    const { env, d1 } = setup();
+    const nearLimit = Math.ceil(0.96 * BUDGET.dailyReports);
+    d1.db.prepare("INSERT INTO ledger (period, accepted) VALUES ('2026-11-25', ?)").run(nearLimit);
+    expect(await forgetReport(env, uuid(1), T0)).toBe(true);
+    expect(await persistReport(env, report(), uuid(1), T0)).toBe(false);
+    expect(await collectionStats(env, T0)).toMatchObject({ total_collected: nearLimit });
+  });
+
+  it("removes an existing row without confirming protection when the write budget is exhausted", async () => {
+    const { env, d1 } = setup();
+    await persistReport(env, report(), uuid(1), T0);
+    d1.db.prepare("UPDATE ledger SET d1_writes = ?").run(BUDGET.dailyD1Writes);
+    expect(await forgetReport(env, uuid(1), T0)).toBe(false);
+    expect(d1.db.prepare("SELECT COUNT(*) n FROM reports").get().n).toBe(0);
+    expect(d1.db.prepare("SELECT COUNT(*) n FROM report_opt_outs").get().n).toBe(0);
+  });
+
   it("does not count the runs that were only counted as held", async () => {
     const { env, d1 } = setup();
     d1.db.prepare("INSERT INTO ledger (period, accepted) VALUES ('2026-11-25', ?)").run(Math.ceil(0.96 * BUDGET.dailyReports));

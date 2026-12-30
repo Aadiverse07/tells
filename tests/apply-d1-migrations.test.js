@@ -10,28 +10,29 @@ const table = (names) => `Migrations to be applied:
 ${names.map((name) => `│ ${name.padEnd(23)} │`).join("\n├─────────────────────────┤\n")}
 └─────────────────────────┘
 `;
-const fresh = table(["0001_reports.sql", "0002_insights.sql", "0003_shared_reports.sql", "0004_report_agent.sql", "0005_agent_code.sql"]);
-const onlyShared = table(["0004_report_agent.sql"]);
+const migrationNames = ["0001_reports.sql", "0002_insights.sql", "0003_shared_reports.sql", "0004_report_agent.sql", "0005_agent_code.sql", "0006_report_opt_outs.sql"];
+const fresh = table(migrationNames);
+const onlyOptOuts = table(["0006_report_opt_outs.sql"]);
 const none = "\n✅ No migrations to apply!\n";
 
 describe("pending migrations", () => {
   it("reads the names out of the table and out of the none message", () => {
-    expect(pendingMigrations(fresh)).toEqual(["0001_reports.sql", "0002_insights.sql", "0003_shared_reports.sql", "0004_report_agent.sql", "0005_agent_code.sql"]);
+    expect(pendingMigrations(fresh)).toEqual(migrationNames);
     expect(pendingMigrations(none)).toEqual([]);
   });
 });
 
 describe("what the deploy does with the listing", () => {
   it("applies when only the expected migration is pending", () => {
-    expect(decide(onlyShared)).toMatchObject({ action: "apply", pending: ["0004_report_agent.sql"] });
+    expect(decide(onlyOptOuts)).toMatchObject({ action: "apply", pending: ["0006_report_opt_outs.sql"] });
   });
 
   it("does nothing on a later run, when none is pending", () => {
     expect(decide(none).action).toBe("none");
   });
 
-  it("applies all three when none is recorded, as on the live database whose catalog tables predate the migrations table", () => {
-    expect(decide(fresh)).toMatchObject({ action: "apply", pending: ["0001_reports.sql", "0002_insights.sql", "0003_shared_reports.sql", "0004_report_agent.sql", "0005_agent_code.sql"] });
+  it("applies all known migrations when none are recorded", () => {
+    expect(decide(fresh)).toMatchObject({ action: "apply", pending: migrationNames });
   });
 
   it("refuses an unlisted migration even when the listed ones are pending too", () => {
@@ -58,14 +59,14 @@ describe("running it", () => {
   };
 
   it("lists, then applies once, against the named database and target", () => {
-    const { calls, wrangler } = record(onlyShared);
+    const { calls, wrangler } = record(onlyOptOuts);
     run(["--remote"], EXPECTED_PENDING, wrangler);
     expect(calls).toEqual([["list", DATABASE, "--remote"], ["apply", DATABASE, "--remote"], ["list", DATABASE, "--remote"]]);
   });
 
   it("throws when the migration is still pending after the apply", () => {
-    const { wrangler } = record(onlyShared, true);
-    expect(() => run(["--remote"], EXPECTED_PENDING, wrangler)).toThrow(/still pending after apply: 0004_report_agent.sql/);
+    const { wrangler } = record(onlyOptOuts, true);
+    expect(() => run(["--remote"], EXPECTED_PENDING, wrangler)).toThrow(/still pending after apply: 0006_report_opt_outs.sql/);
   });
 
   it("never applies when nothing is pending", () => {
@@ -82,7 +83,7 @@ describe("running it", () => {
 
   it("lets a failed list or apply stop the deploy by throwing", () => {
     expect(() => run(["--remote"], EXPECTED_PENDING, () => { throw new Error("Authentication error [code: 10000]"); })).toThrow(/Authentication/);
-    const failingApply = (args) => { if (args[0] === "apply") throw new Error("D1 apply failed"); return onlyShared; };
+    const failingApply = (args) => { if (args[0] === "apply") throw new Error("D1 apply failed"); return onlyOptOuts; };
     expect(() => run(["--remote"], EXPECTED_PENDING, failingApply)).toThrow(/apply failed/);
   });
 });

@@ -6,17 +6,28 @@ export function setupCollectionToggle() {
   const note = document.getElementById("collectNote");
   if (!toggle) return;
   toggle.checked = isCollectionOn();
-  const describe = () => {
-    if (note) {
-      note.textContent = toggle.checked
-        ? ""
-        : "Not kept. Reports from this browser are not stored from now on, and this run was removed from the catalog. A redacted copy of it may stay in storage until its 90 days end, and it may remain in anonymous daily totals, which include extension counts.";
+  let latestChange = 0;
+  const describe = (removed) => {
+    if (!note) return;
+    if (toggle.checked) {
+      note.textContent = "";
+      return;
     }
+    let text = "Report collection is off for future runs in this browser.";
+    if (removed === true) {
+      text += " This run is out of the catalog. A redacted copy already in storage may stay until its 90 days end, and the run may remain in anonymous daily totals, including extension counts.";
+    } else if (removed === false) {
+      text += " We could not confirm removal of this run from the catalog.";
+    }
+    note.textContent = text;
   };
   describe();
   toggle.addEventListener("change", async () => {
-    await setCollection(toggle.checked);
+    const change = ++latestChange;
+    const removal = setCollection(toggle.checked);
     describe();
+    const removed = await removal;
+    if (change === latestChange) describe(removed);
   });
 }
 

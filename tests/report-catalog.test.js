@@ -222,4 +222,51 @@ describe("/api/report collection", () => {
     expect(forget.status).toBe(200);
     expect(d1.db.prepare("SELECT COUNT(*) n FROM reports").get().n).toBe(0);
   });
+
+  it("keeps the run out of the catalog when forget finishes before the pending write", async () => {
+    const d1 = createD1();
+    const env = createWorkerEnv({ REPORTS: d1 });
+    const pending = [];
+    const ctx = { waitUntil: (work) => pending.push(work) };
+    const paused = Promise.withResolvers();
+    const resume = Promise.withResolvers();
+    const batch = d1.batch.bind(d1);
+    let firstWrite = true;
+    d1.batch = async (statements) => {
+      if (firstWrite) {
+        firstWrite = false;
+        paused.resolve();
+        await resume.promise;
+      }
+      return batch(statements);
+    };
+
+    try {
+      const verdict = await worker.fetch(post({ "x-tells-run": RUN }), env, ctx);
+      expect(verdict.status).toBe(200);
+      await paused.promise;
+      const forget = await worker.fetch(new Request("https://t.example/api/report/forget", {
+        method: "POST",
+        body: JSON.stringify({ run_id: RUN })
+      }), env, ctx);
+      expect(forget.status).toBe(200);
+    } finally {
+      resume.resolve();
+      await Promise.all(pending);
+    }
+
+    expect(d1.db.prepare("SELECT COUNT(*) n FROM reports").get().n).toBe(0);
+    expect(d1.db.prepare("SELECT COALESCE(SUM(accepted), 0) n FROM ledger").get().n).toBe(0);
+  });
+
+  it("reports a failed opt-out write instead of confirming removal", async () => {
+    const d1 = createD1();
+    d1.stats.failNext = true;
+    const response = await worker.fetch(new Request("https://t.example/api/report/forget", {
+      method: "POST",
+      body: JSON.stringify({ run_id: RUN })
+    }), createWorkerEnv({ REPORTS: d1 }), {});
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ ok: false });
+  });
 });

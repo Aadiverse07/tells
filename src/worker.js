@@ -5,7 +5,8 @@ import {
   collectionOptedOut,
   forgetReport,
   persistReport,
-  RUN_HEADER
+  RUN_HEADER,
+  validRunId
 } from "./report-catalog.js";
 import { BUDGET } from "./report-budget.js";
 import { WINDOWS, shareCardSvg } from "./insights.js";
@@ -220,11 +221,16 @@ export default {
         return response;
       }
 
-      // The visitor turned collection off after the page had posted: remove this run's record.
+      // The visitor turned collection off after the page posted, possibly with a write still pending.
       if (url.pathname === "/api/report/forget" && request.method === "POST") {
         const forgotten = await readJsonBody(request, 1024);
-        await forgetReport(env, forgotten?.run_id);
-        return json({ ok: true }, 200, {}, reportCorsHeaders(request));
+        if (!validRunId(forgotten?.run_id)) {
+          return json({ ok: false, error: "A valid run id is required." }, 400, {}, reportCorsHeaders(request));
+        }
+        const removed = await forgetReport(env, forgotten.run_id);
+        return removed
+          ? json({ ok: true }, 200, {}, reportCorsHeaders(request))
+          : json({ ok: false, error: "Could not confirm report removal." }, 503, {}, reportCorsHeaders(request));
       }
 
       if (url.pathname.startsWith("/api/")) {

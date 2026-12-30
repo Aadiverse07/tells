@@ -19,6 +19,9 @@ export const COLLECT_HEADER = "x-tells-collect";
 export const RUN_HEADER = "x-tells-run";
 
 const RUN_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const OPT_OUT_TTL_MS = 24 * 60 * 60 * 1000;
+const OPT_OUT_WRITES = 3; // marker, ledger update and eventual prune
+const REMOVE_REPORT_WRITES = 2;
 
 export function validRunId(value) {
   return typeof value === "string" && RUN_ID_PATTERN.test(value);
@@ -204,42 +207,63 @@ export async function persistReport(env, report, runId, now = new Date()) {
     if (mode === "off") return false;
     const period = dayOf(now);
     if (mode === "count") {
-      await env.REPORTS.prepare(
-        `INSERT INTO ledger (period, accepted, counted, d1_writes) VALUES (?, 1, 1, 1)
+      const counted = await env.REPORTS.prepare(
+        `INSERT INTO ledger (period, accepted, counted, d1_writes)
+         SELECT ?, 1, 1, 1 WHERE NOT EXISTS (SELECT 1 FROM report_opt_outs WHERE run_id = ?)
          ON CONFLICT(period) DO UPDATE SET accepted = accepted + 1, counted = counted + 1, d1_writes = d1_writes + 1`
-      ).bind(period).run();
-      return "counted";
+      ).bind(period, runId).run();
+      return counted.meta.changes > 0 ? "counted" : false;
     }
     const row = redactReport(report, runId, now);
     const marks = COLUMNS.map(() => "?").join(", ");
     const ext = extensionStatements(env, period, report);
-    await env.REPORTS.batch([
-      env.REPORTS.prepare(`INSERT OR IGNORE INTO reports (${COLUMNS.join(", ")}) VALUES (${marks})`)
-        .bind(...COLUMNS.map((column) => row[column])),
+    const [inserted] = await env.REPORTS.batch([
+      // Check the opt-out in the insert itself so a concurrent forget cannot
+      // slip between a read of the marker and the report write.
+      env.REPORTS.prepare(`INSERT OR IGNORE INTO reports (${COLUMNS.join(", ")})
+        SELECT ${marks} WHERE NOT EXISTS (SELECT 1 FROM report_opt_outs WHERE run_id = ?)`)
+        .bind(...COLUMNS.map((column) => row[column]), runId),
       ledgerAfterInsert(env, period, BUDGET.writesPerReport + ext.writes),
       ...ext.statements,
       ...rereadStatements(env, period, row)
     ]);
-    return "stored";
+    if (inserted.meta.changes > 0) return "stored";
+    const existing = await env.REPORTS.prepare("SELECT 1 FROM reports WHERE run_id = ?").bind(runId).first();
+    return existing ? "stored" : false;
   } catch (_) {
     return false;
   }
 }
 
-// A visitor who turns collection off after the page already posted asks for the run's record to be removed.
-// This deletes the catalog row only: aggregates and lines already written to R2 stay until retention ends. The
-// total collected does not go down; the removal is counted separately.
+// Record the opt-out and remove any catalog row in one transaction. The marker
+// blocks a pending write even if it has no row yet. Aggregates and data already
+// written to R2 follow their existing retention.
 export async function forgetReport(env, runId, now = new Date()) {
   if (!env?.REPORTS || !validRunId(runId)) return false;
+  const period = dayOf(now);
+  const expiresAt = new Date(now.getTime() + OPT_OUT_TTL_MS).toISOString();
   try {
     await env.REPORTS.batch([
+      env.REPORTS.prepare(
+        `INSERT INTO report_opt_outs (run_id, expires_at) SELECT ?, ?
+         WHERE COALESCE((SELECT d1_writes FROM ledger WHERE period = ?), 0) <= ?
+         ON CONFLICT(run_id) DO UPDATE SET expires_at = excluded.expires_at
+         WHERE report_opt_outs.expires_at < excluded.expires_at`
+      ).bind(runId, expiresAt, period, BUDGET.dailyD1Writes - OPT_OUT_WRITES - REMOVE_REPORT_WRITES),
+      env.REPORTS.prepare(
+        `INSERT INTO ledger (period, d1_writes) SELECT ?, ? WHERE changes() > 0
+         ON CONFLICT(period) DO UPDATE SET d1_writes = d1_writes + excluded.d1_writes`
+      ).bind(period, OPT_OUT_WRITES),
+      // Honor removal of an existing row even if the budget bars a new marker.
       env.REPORTS.prepare("DELETE FROM reports WHERE run_id = ?").bind(runId),
       env.REPORTS.prepare(
-        `INSERT INTO ledger (period, removed, d1_writes) SELECT ?, 1, 2 WHERE changes() > 0
-         ON CONFLICT(period) DO UPDATE SET removed = removed + 1, d1_writes = d1_writes + 2`
-      ).bind(dayOf(now))
+        `INSERT INTO ledger (period, removed, d1_writes) SELECT ?, 1, ? WHERE changes() > 0
+         ON CONFLICT(period) DO UPDATE SET removed = removed + 1, d1_writes = d1_writes + excluded.d1_writes`
+      ).bind(period, REMOVE_REPORT_WRITES)
     ]);
-    return true;
+    const marker = await env.REPORTS.prepare("SELECT 1 FROM report_opt_outs WHERE run_id = ? AND expires_at >= ?")
+      .bind(runId, expiresAt).first();
+    return Boolean(marker);
   } catch (_) {
     return false;
   }
