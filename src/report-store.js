@@ -218,7 +218,9 @@ export async function pruneReports(env, now = new Date()) {
       env.REPORTS.prepare(
         `INSERT INTO ledger (period, pruned, d1_writes) SELECT ?, changes(), changes() * 2 WHERE changes() > 0
          ON CONFLICT(period) DO UPDATE SET pruned = pruned + excluded.pruned, d1_writes = d1_writes + excluded.d1_writes`
-      ).bind(now.toISOString().slice(0, 10))
+      ).bind(now.toISOString().slice(0, 10)),
+      // The removal request already reserved the write for pruning its marker.
+      env.REPORTS.prepare("DELETE FROM report_opt_outs WHERE expires_at <= ?").bind(now.toISOString())
     ]);
     let freed = 0;
     for (;;) {

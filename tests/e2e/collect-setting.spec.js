@@ -31,7 +31,8 @@ test("opting out still sends the collection header when browser storage is block
   const run = page.locator("#runBtn");
   await expect(run).toBeEnabled();
   await page.locator("#collectToggle").uncheck();
-  await expect(page.locator("#collectNote")).toContainText("Not kept.");
+  await expect(page.locator("#collectNote")).toContainText("Report collection is off");
+  await expect(page.locator("#collectNote")).toContainText("We could not confirm removal");
 
   const next = page.waitForResponse(isReport);
   await run.click();
