@@ -4,8 +4,8 @@ import { escapeHtml } from "./utils.js";
 const $ = (selector) => document.querySelector(selector);
 
 const slots = {
-  A: { file: $("#fileA"), text: $("#textA"), gooey: $("#gooeyDeleteA") },
-  B: { file: $("#fileB"), text: $("#textB"), gooey: $("#gooeyDeleteB") }
+  A: { file: $("#fileA"), text: $("#textA"), gooey: $("#gooeyDeleteA"), reader: null, lastText: null },
+  B: { file: $("#fileB"), text: $("#textB"), gooey: $("#gooeyDeleteB"), reader: null, lastText: null }
 };
 
 // Result placeholders captured from compare/index.html on load, so they can
@@ -22,6 +22,20 @@ const emptyResults = {
 // row keeps its height whether the button is there or not.
 function syncGooey(slot) {
   slot.gooey.hidden = !(slot.text.value.trim() || slot.file.files?.length);
+  // One rule: whenever the slot's report text has changed since it was last
+  // synced, close the confirmation, so it can never clear a report it was
+  // not opened for. Every route that changes the text ends up here: user
+  // edits fire the input listener below, and the code that sets .value
+  // directly (a finished file read, a confirmed clear) calls syncGooey
+  // right after. This also covers the slot emptying, with or without a
+  // chosen file keeping the button visible. Resetting syncs the control's
+  // open state, so focus stays where it is (e.g. the textarea) unless it was
+  // on Confirm or Cancel (see _gooeyResetClosed).
+  if (slot.lastText === null) slot.lastText = slot.text.value;
+  else if (slot.lastText !== slot.text.value) {
+    slot.lastText = slot.text.value;
+    slot.gooey._gooeyResetClosed?.();
+  }
 }
 
 function clearComparison() {
@@ -38,6 +52,8 @@ for (const slot of Object.values(slots)) {
   syncGooey(slot);
   slot.text.addEventListener("input", () => syncGooey(slot));
   slot.gooey.addEventListener("gooey-delete-confirm", () => {
+    slot.reader?.abort();
+    slot.reader = null;
     slot.text.value = "";
     slot.file.value = "";
     syncGooey(slot);
@@ -70,8 +86,16 @@ $("#compareForm").addEventListener("submit", (event) => {
 });
 
 function readDropped(file, slot) {
+  // A picked or dropped file replaces the slot's report, so close any open
+  // confirmation now - before the read finishes - rather than leaving the
+  // old confirmation able to clear the new report.
+  slot.gooey._gooeyResetClosed?.();
+  slot.reader?.abort();
   const reader = new FileReader();
+  slot.reader = reader;
   reader.onload = () => {
+    if (slot.reader !== reader) return;
+    slot.reader = null;
     slot.text.value = String(reader.result || "");
     syncGooey(slot);
   };
